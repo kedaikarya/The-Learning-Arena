@@ -1,0 +1,75 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidQuizAttempt(data, attemptId) {
+      return data.keys().hasAll([
+        'id',
+        'nickname',
+        'absen',
+        'kelas',
+        'mode',
+        'modeLabel',
+        'score',
+        'correctCount',
+        'totalQuestions',
+        'durationSeconds',
+        'completedAt',
+        'createdAt',
+        'subjectBreakdown'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'nickname',
+        'absen',
+        'kelas',
+        'mode',
+        'modeLabel',
+        'score',
+        'correctCount',
+        'totalQuestions',
+        'durationSeconds',
+        'completedAt',
+        'createdAt',
+        'subjectBreakdown'
+      ])
+      && data.id is string && data.id == attemptId && data.id.size() >= 4 && data.id.size() <= 64
+      && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+      && data.absen is string && data.absen.size() >= 1 && data.absen.size() <= 10
+      && data.kelas is string && data.kelas.size() >= 1 && data.kelas.size() <= 20
+      && data.mode is string && data.mode in ['simulasi_20', 'simulasi_30', 'per_mapel']
+      && data.modeLabel is string && data.modeLabel.size() >= 1 && data.modeLabel.size() <= 60
+      && data.score is number && data.score >= 0 && data.score <= 100
+      && data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 40
+      && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= data.totalQuestions
+      && data.durationSeconds is number && data.durationSeconds >= 1 && data.durationSeconds <= 86400
+      && data.completedAt is string && data.completedAt.size() >= 10 && data.completedAt.size() <= 40
+      && data.createdAt is timestamp && data.createdAt == request.time
+      && data.subjectBreakdown is list
+      && data.subjectBreakdown.size() >= 1
+      && data.subjectBreakdown.size() <= 10
+      && data.subjectBreakdown[0] is map;
+    }
+
+    // Public classroom scoreboard and quiz history (no PII stored)
+    match /attempts/{attemptId} {
+      allow get: if isValidId(attemptId);
+      allow list: if request.query.limit != null && request.query.limit <= 200;
+      allow create: if isValidId(attemptId) && isValidQuizAttempt(incoming(), attemptId);
+      allow update, delete: if false;
+    }
+  }
+}

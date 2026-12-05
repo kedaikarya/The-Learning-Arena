@@ -13,6 +13,11 @@ import { QuizArena } from './components/QuizArena';
 import { ResultView } from './components/ResultView';
 import { LeaderboardSection } from './components/LeaderboardSection';
 import { HistorySection } from './components/HistorySection';
+import {
+  fetchHistoryFromFirestore,
+  fetchLeaderboardFromFirestore,
+  saveAttemptToFirestore,
+} from './firebase';
 
 type ActiveView = 'home' | 'quiz' | 'result' | 'leaderboard' | 'history';
 
@@ -84,43 +89,29 @@ export default function App() {
     setIsLoadingData(true);
     const localData = loadLocalAttempts();
     try {
-      const [lbRes, histRes] = await Promise.all([
-        fetch('/api/leaderboard'),
-        fetch('/api/attempts'),
+      const [cloudLeaderboard, cloudHistory] = await Promise.all([
+        fetchLeaderboardFromFirestore(),
+        fetchHistoryFromFirestore(),
       ]);
 
-      let serverLeaderboard: QuizAttempt[] = [];
-      let serverHistory: QuizAttempt[] = [];
-
-      if (lbRes.ok) {
-        const lbJson = await lbRes.json();
-        if (Array.isArray(lbJson.leaderboard)) {
-          serverLeaderboard = lbJson.leaderboard;
-        }
-      }
-      if (histRes.ok) {
-        const histJson = await histRes.json();
-        if (Array.isArray(histJson.attempts)) {
-          serverHistory = histJson.attempts;
-        }
-      }
-
-      const merged = mergeAttempts(serverHistory, localData);
+      const merged = mergeAttempts(cloudHistory, localData);
       setAllAttempts(merged);
 
-      if (serverLeaderboard.length > 0) {
-        setLeaderboard(serverLeaderboard);
+      if (cloudLeaderboard.length > 0) {
+        setLeaderboard(cloudLeaderboard);
       } else {
         const sortedLocal = [...merged].sort((a, b) => {
           if (b.score !== a.score) return b.score - a.score;
-          return a.durationSeconds - b.durationSeconds;
+          if (a.durationSeconds !== b.durationSeconds) return a.durationSeconds - b.durationSeconds;
+          return new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime();
         });
         setLeaderboard(sortedLocal.slice(0, 10));
       }
     } catch {
       const sortedLocal = [...localData].sort((a, b) => {
         if (b.score !== a.score) return b.score - a.score;
-        return a.durationSeconds - b.durationSeconds;
+        if (a.durationSeconds !== b.durationSeconds) return a.durationSeconds - b.durationSeconds;
+        return new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime();
       });
       setAllAttempts(localData);
       setLeaderboard(sortedLocal.slice(0, 10));
@@ -214,15 +205,11 @@ export default function App() {
     setView('result');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    // Persist to server and refresh leaderboard + history
+    // Persist to Firebase Firestore and refresh leaderboard + history
     try {
-      await fetch('/api/attempts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newAttempt),
-      });
+      await saveAttemptToFirestore(newAttempt);
     } catch {
-      // local fallback already saved
+      // local fallback already saved; Firestore error logged via handleFirestoreError
     }
     await fetchRecords();
   };

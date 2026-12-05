@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Hasil pengerjaan kuis simulasi TLA siswa kelas 5 tanpa data pribadi sensitif (PII).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ID unik percobaan kuis",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Nama panggilan siswa",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "absen": {
+          "type": "string",
+          "description": "Nomor absen siswa",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "kelas": {
+          "type": "string",
+          "description": "Kelas siswa (misal 5A, 5B)",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "mode": {
+          "type": "string",
+          "description": "Paket soal yang dikerjakan",
+          "enum": ["simulasi_20", "simulasi_30", "per_mapel"]
+        },
+        "modeLabel": {
+          "type": "string",
+          "description": "Label paket soal",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "score": {
+          "type": "number",
+          "description": "Skor akhir skala 0-100"
+        },
+        "correctCount": {
+          "type": "number",
+          "description": "Jumlah jawaban benar"
+        },
+        "totalQuestions": {
+          "type": "number",
+          "description": "Total soal yang dikerjakan"
+        },
+        "durationSeconds": {
+          "type": "number",
+          "description": "Durasi pengerjaan dalam detik"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu selesai ISO 8601",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp Firestore saat dokumen dibuat"
+        },
+        "subjectBreakdown": {
+          "type": "array",
+          "description": "Ringkasan capaian per mata pelajaran (maksimal 10 mapel)"
+        }
+      },
+      "required": [
+        "id",
+        "nickname",
+        "absen",
+        "kelas",
+        "mode",
+        "modeLabel",
+        "score",
+        "correctCount",
+        "totalQuestions",
+        "durationSeconds",
+        "completedAt",
+        "createdAt",
+        "subjectBreakdown"
+      ]
+    }
+  },
+  "firestore": {
+    "/attempts/{attemptId}": {
+      "schema": {
+        "$ref": "#/entities/QuizAttempt"
+      },
+      "description": "Koleksi publik hasil latihan siswa untuk peringkat 10 besar dan histori perkembangan nilai."
+    }
+  }
+}
