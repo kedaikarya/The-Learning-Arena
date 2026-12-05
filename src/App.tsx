@@ -15,6 +15,7 @@ import {
   buildKisiKisiBankQuestions,
   generateQuestionsByKisiKisi,
 } from './utils/questionGenerator';
+import { playStartQuizSound } from './utils/soundEffects';
 import {
   Question,
   QuizAttempt,
@@ -554,7 +555,10 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => openStartModal()}
+                onClick={() => {
+                  playStartQuizSound();
+                  openStartModal();
+                }}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0369A1] whitespace-nowrap shrink-0 sm:text-sm"
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
@@ -638,7 +642,10 @@ export default function App() {
                 <div className="mt-7 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => openStartModal()}
+                    onClick={() => {
+                      playStartQuizSound();
+                      openStartModal();
+                    }}
                     className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] whitespace-nowrap shrink-0"
                   >
                     <Play className="h-4 w-4 fill-current" />
@@ -904,7 +911,10 @@ export default function App() {
               initialSubjectId={kisiKisiSubject}
               isTeacher={isTeacher}
               onStartSubject={(subjectId) => openStartModal({ mode: 'per_mapel', subjectId })}
-              onStartFullSimulation={() => openStartModal({ mode: 'simulasi_20' })}
+              onStartFullSimulation={() => {
+                playStartQuizSound();
+                openStartModal({ mode: 'simulasi_20' });
+              }}
               onSaveSubjectKisiKisi={handleSaveSubjectKisiKisi}
               onResetSubjectKisiKisi={handleResetSubjectKisiKisi}
             />

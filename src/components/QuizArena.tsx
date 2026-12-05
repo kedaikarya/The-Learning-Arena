@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, CheckCircle2, Clock, Eye, RefreshCw } from '
 import { SUBJECT_MAP } from '../data/questions';
 import { Question, StudentIdentity } from '../types';
 import { formatDuration } from '../utils/feedback';
+import { playNextQuestionSound } from '../utils/soundEffects';
 import { MathVisualFigure } from './MathVisualFigure';
 
 interface QuizArenaProps {
@@ -233,7 +234,10 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
               {currentIndex < questions.length - 1 ? (
                 <button
                   type="button"
-                  onClick={() => setCurrentIndex((i) => Math.min(questions.length - 1, i + 1))}
+                  onClick={() => {
+                    playNextQuestionSound();
+                    setCurrentIndex((i) => Math.min(questions.length - 1, i + 1));
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
                 >
                   Selanjutnya

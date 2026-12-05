@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Play, BookOpen, Layers } from 'lucide-react';
 import { SUBJECTS } from '../data/questions';
 import { QuizConfig, QuizMode, StudentIdentity, SubjectId, SubjectInfo } from '../types';
+import { playStartQuizSound } from '../utils/soundEffects';
 
 interface StartModalProps {
   isOpen: boolean;
@@ -64,6 +65,7 @@ export const StartModal: React.FC<StartModalProps> = ({
     }
 
     setError('');
+    playStartQuizSound();
     onStart(
       { nickname: cleanName, absen: cleanAbsen, kelas: cleanKelas },
       { mode, subjectId: mode === 'per_mapel' ? subjectId : undefined }
