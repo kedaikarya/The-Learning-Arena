@@ -9,7 +9,6 @@ import {
   Users,
   Trash2,
   ShieldCheck,
-  Lock,
 } from 'lucide-react';
 import { SUBJECTS, SUBJECT_MAP } from '../data/questions';
 import { QuizAttempt, SubjectId } from '../types';
@@ -28,7 +27,6 @@ interface LeaderboardSectionProps {
     kelas: string;
   }) => Promise<void>;
   onDeleteAllAttempts?: () => Promise<void>;
-  onOpenTeacherLogin?: () => void;
 }
 
 type LeaderboardTab = 'overall' | 'grouped' | SubjectId;
@@ -158,7 +156,6 @@ export const LeaderboardSection: React.FC<LeaderboardSectionProps> = ({
   onDeleteAttempt,
   onDeleteStudentAttempts,
   onDeleteAllAttempts,
-  onOpenTeacherLogin,
 }) => {
   const [activeTab, setActiveTab] = useState<LeaderboardTab>('overall');
   const [kelasFilter, setKelasFilter] = useState<string>('semua');
@@ -393,19 +390,6 @@ export const LeaderboardSection: React.FC<LeaderboardSectionProps> = ({
           </span>
           <span aria-hidden="true">·</span>
           <span className="font-mono-num">{entries.length} Percobaan Tercatat</span>
-          {!isTeacher && onOpenTeacherLogin && (
-            <>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={onOpenTeacherLogin}
-                className="inline-flex items-center gap-1 font-semibold text-[#0284C7] hover:text-[#0369A1] whitespace-nowrap shrink-0"
-              >
-                <Lock className="h-3 w-3" />
-                <span>Kelola (Guru)</span>
-              </button>
-            </>
-          )}
         </div>
       </div>
 

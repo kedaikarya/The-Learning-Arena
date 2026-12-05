@@ -9,7 +9,6 @@ import {
   Trash2,
   RotateCcw,
   ShieldCheck,
-  Lock,
   ArrowUp,
   ArrowDown,
 } from 'lucide-react';
@@ -28,7 +27,6 @@ interface KisiKisiSectionProps {
     kisiKisi: string[]
   ) => Promise<void>;
   onResetSubjectKisiKisi?: (subjectId: SubjectId) => Promise<void>;
-  onOpenTeacherLogin?: () => void;
 }
 
 export const KisiKisiSection: React.FC<KisiKisiSectionProps> = ({
@@ -40,7 +38,6 @@ export const KisiKisiSection: React.FC<KisiKisiSectionProps> = ({
   onStartFullSimulation,
   onSaveSubjectKisiKisi,
   onResetSubjectKisiKisi,
-  onOpenTeacherLogin,
 }) => {
   const [selectedSubject, setSelectedSubject] = useState<SubjectId | 'all'>(initialSubjectId);
   const [editingSubjectId, setEditingSubjectId] = useState<SubjectId | null>(null);
@@ -140,26 +137,14 @@ export const KisiKisiSection: React.FC<KisiKisiSectionProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {!isTeacher && onOpenTeacherLogin && (
-            <button
-              type="button"
-              onClick={onOpenTeacherLogin}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 sm:text-sm"
-            >
-              <Lock className="h-3.5 w-3.5 text-[#0284C7]" />
-              <span>Edit (Login Guru)</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onStartFullSimulation}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] whitespace-nowrap shrink-0"
-          >
-            <Play className="h-4 w-4 fill-current" />
-            Mulai Simulasi TLA
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onStartFullSimulation}
+          className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+        >
+          <Play className="h-4 w-4 fill-current" />
+          Mulai Simulasi TLA
+        </button>
       </div>
 
       {/* Teacher Mode Notice */}

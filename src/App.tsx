@@ -790,7 +790,6 @@ export default function App() {
               onDeleteAttempt={handleDeleteAttempt}
               onDeleteStudentAttempts={handleDeleteStudentAttempts}
               onDeleteAllAttempts={handleDeleteAllAttempts}
-              onOpenTeacherLogin={() => setTeacherModalOpen(true)}
             />
           </div>
         )}
@@ -893,7 +892,6 @@ export default function App() {
               onDeleteAttempt={handleDeleteAttempt}
               onDeleteStudentAttempts={handleDeleteStudentAttempts}
               onDeleteAllAttempts={handleDeleteAllAttempts}
-              onOpenTeacherLogin={() => setTeacherModalOpen(true)}
             />
           </div>
         )}
@@ -909,7 +907,6 @@ export default function App() {
               onStartFullSimulation={() => openStartModal({ mode: 'simulasi_20' })}
               onSaveSubjectKisiKisi={handleSaveSubjectKisiKisi}
               onResetSubjectKisiKisi={handleResetSubjectKisiKisi}
-              onOpenTeacherLogin={() => setTeacherModalOpen(true)}
             />
           </div>
         )}
@@ -955,16 +952,7 @@ export default function App() {
       <footer className="mt-16 border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-5 text-xs text-slate-500 sm:px-6">
           <span>The Learning Arena (TLA) · Simulasi Sumatif Akhir Semester Kelas 5</span>
-          <div className="flex items-center gap-4">
-            <span>10 Mata Pelajaran · Pilihan Ganda Interaktif</span>
-            <button
-              type="button"
-              onClick={() => setTeacherModalOpen(true)}
-              className="font-medium text-slate-600 hover:text-slate-900"
-            >
-              {isTeacher ? 'Mode Guru Aktif' : 'Login Guru'}
-            </button>
-          </div>
+          <span>10 Mata Pelajaran · Pilihan Ganda Interaktif</span>
         </div>
       </footer>
     </div>
