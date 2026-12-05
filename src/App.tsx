@@ -1,5 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Play, Trophy, History, BookOpenCheck, ArrowRight } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Play,
+  Trophy,
+  History,
+  BookOpenCheck,
+  ArrowRight,
+  ListChecks,
+  ShieldCheck,
+} from 'lucide-react';
 import { SUBJECTS, SUBJECT_MAP, buildQuizQuestions } from './data/questions';
 import {
   Question,
@@ -7,22 +15,34 @@ import {
   QuizConfig,
   StudentIdentity,
   SubjectBreakdown,
+  SubjectId,
+  SubjectInfo,
 } from './types';
 import { StartModal } from './components/StartModal';
 import { QuizArena } from './components/QuizArena';
 import { ResultView } from './components/ResultView';
 import { LeaderboardSection } from './components/LeaderboardSection';
 import { HistorySection } from './components/HistorySection';
+import { KisiKisiSection } from './components/KisiKisiSection';
+import { TeacherLoginModal } from './components/TeacherLoginModal';
 import {
+  SubjectKisiKisiOverride,
+  deleteAllAttemptsFromFirestore,
+  deleteAttemptFromFirestore,
+  deleteAttemptsBatchFromFirestore,
+  deleteKisiKisiOverrideFromFirestore,
   fetchHistoryFromFirestore,
+  fetchKisiKisiFromFirestore,
   fetchLeaderboardFromFirestore,
   saveAttemptToFirestore,
+  saveKisiKisiToFirestore,
 } from './firebase';
 
-type ActiveView = 'home' | 'quiz' | 'result' | 'leaderboard' | 'history';
+type ActiveView = 'home' | 'kisi_kisi' | 'quiz' | 'result' | 'leaderboard' | 'history';
 
 const LOCAL_IDENTITY_KEY = 'tla_grade5_identity_v1';
 const LOCAL_ATTEMPTS_KEY = 'tla_grade5_attempts_v1';
+const LOCAL_KISI_KISI_KEY = 'tla_grade5_kisikisi_v1';
 
 function loadSavedIdentity(): StudentIdentity {
   try {
@@ -32,7 +52,7 @@ function loadSavedIdentity(): StudentIdentity {
       return {
         nickname: parsed.nickname || '',
         absen: parsed.absen || '',
-        kelas: parsed.kelas || '5A',
+        kelas: parsed.kelas === '5B' ? '5B' : '5A',
       };
     }
   } catch {
@@ -54,6 +74,37 @@ function loadLocalAttempts(): QuizAttempt[] {
   return [];
 }
 
+function saveLocalAttempts(list: QuizAttempt[]) {
+  try {
+    localStorage.setItem(LOCAL_ATTEMPTS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadLocalKisiKisiOverrides(): Record<string, SubjectKisiKisiOverride> {
+  try {
+    const raw = localStorage.getItem(LOCAL_KISI_KISI_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Record<string, SubjectKisiKisiOverride>;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+function saveLocalKisiKisiOverrides(map: Record<string, SubjectKisiKisiOverride>) {
+  try {
+    localStorage.setItem(LOCAL_KISI_KISI_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function mergeAttempts(serverList: QuizAttempt[], localList: QuizAttempt[]): QuizAttempt[] {
   const byId = new Map<string, QuizAttempt>();
   for (const item of localList) byId.set(item.id, item);
@@ -65,12 +116,25 @@ function mergeAttempts(serverList: QuizAttempt[], localList: QuizAttempt[]): Qui
 
 export default function App() {
   const [view, setView] = useState<ActiveView>('home');
+  const [kisiKisiSubject, setKisiKisiSubject] = useState<SubjectId | 'all'>('all');
   const [startModalOpen, setStartModalOpen] = useState(false);
   const [modalPresetConfig, setModalPresetConfig] = useState<QuizConfig>({ mode: 'simulasi_20' });
+
+  const [isTeacher, setIsTeacher] = useState(false);
+  const [teacherModalOpen, setTeacherModalOpen] = useState(false);
+  const [kisiKisiOverrides, setKisiKisiOverrides] = useState<
+    Record<string, SubjectKisiKisiOverride>
+  >(loadLocalKisiKisiOverrides);
 
   const openStartModal = (preset: QuizConfig = { mode: 'simulasi_20' }) => {
     setModalPresetConfig(preset);
     setStartModalOpen(true);
+  };
+
+  const openKisiKisi = (subjectId: SubjectId | 'all' = 'all') => {
+    setKisiKisiSubject(subjectId);
+    setView('kisi_kisi');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const [identity, setIdentity] = useState<StudentIdentity>(loadSavedIdentity);
@@ -85,13 +149,33 @@ export default function App() {
   const [allAttempts, setAllAttempts] = useState<QuizAttempt[]>(loadLocalAttempts);
   const [isLoadingData, setIsLoadingData] = useState(true);
 
+  const effectiveSubjects: SubjectInfo[] = useMemo(() => {
+    return SUBJECTS.map((subject) => {
+      const override = kisiKisiOverrides[subject.id];
+      if (!override) return subject;
+      return {
+        ...subject,
+        studyTip: override.studyTip || subject.studyTip,
+        kisiKisi:
+          Array.isArray(override.kisiKisi) && override.kisiKisi.length > 0
+            ? override.kisiKisi
+            : subject.kisiKisi,
+      };
+    });
+  }, [kisiKisiOverrides]);
+
+  const customizedSubjectIds = useMemo(() => {
+    return new Set<SubjectId>(Object.keys(kisiKisiOverrides) as SubjectId[]);
+  }, [kisiKisiOverrides]);
+
   const fetchRecords = useCallback(async () => {
     setIsLoadingData(true);
     const localData = loadLocalAttempts();
     try {
-      const [cloudLeaderboard, cloudHistory] = await Promise.all([
+      const [cloudLeaderboard, cloudHistory, cloudKisiKisi] = await Promise.all([
         fetchLeaderboardFromFirestore(),
         fetchHistoryFromFirestore(),
+        fetchKisiKisiFromFirestore().catch(() => [] as SubjectKisiKisiOverride[]),
       ]);
 
       const merged = mergeAttempts(cloudHistory, localData);
@@ -105,7 +189,16 @@ export default function App() {
           if (a.durationSeconds !== b.durationSeconds) return a.durationSeconds - b.durationSeconds;
           return new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime();
         });
-        setLeaderboard(sortedLocal.slice(0, 10));
+        setLeaderboard(sortedLocal);
+      }
+
+      if (cloudKisiKisi.length > 0) {
+        const nextOverrides: Record<string, SubjectKisiKisiOverride> = {};
+        for (const item of cloudKisiKisi) {
+          nextOverrides[item.subjectId] = item;
+        }
+        setKisiKisiOverrides(nextOverrides);
+        saveLocalKisiKisiOverrides(nextOverrides);
       }
     } catch {
       const sortedLocal = [...localData].sort((a, b) => {
@@ -114,7 +207,7 @@ export default function App() {
         return new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime();
       });
       setAllAttempts(localData);
-      setLeaderboard(sortedLocal.slice(0, 10));
+      setLeaderboard(sortedLocal);
     } finally {
       setIsLoadingData(false);
     }
@@ -192,26 +285,129 @@ export default function App() {
       subjectBreakdown,
     };
 
-    // Save locally immediately
     const updatedLocal = [newAttempt, ...loadLocalAttempts()].slice(0, 100);
-    try {
-      localStorage.setItem(LOCAL_ATTEMPTS_KEY, JSON.stringify(updatedLocal));
-    } catch {
-      // ignore
-    }
+    saveLocalAttempts(updatedLocal);
 
     setLastAttempt(newAttempt);
     setLastAnswers(answers);
     setView('result');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    // Persist to Firebase Firestore and refresh leaderboard + history
     try {
       await saveAttemptToFirestore(newAttempt);
     } catch {
-      // local fallback already saved; Firestore error logged via handleFirestoreError
+      // local fallback already saved
     }
     await fetchRecords();
+  };
+
+  const handleDeleteAttempt = async (attemptId: string) => {
+    if (!isTeacher) return;
+
+    const updatedLocal = loadLocalAttempts().filter((item) => item.id !== attemptId);
+    saveLocalAttempts(updatedLocal);
+    setLeaderboard((prev) => prev.filter((item) => item.id !== attemptId));
+    setAllAttempts((prev) => prev.filter((item) => item.id !== attemptId));
+
+    try {
+      await deleteAttemptFromFirestore(attemptId);
+    } catch {
+      // ignore if local-only item
+    }
+    await fetchRecords();
+  };
+
+  const handleDeleteStudentAttempts = async (student: {
+    nickname: string;
+    absen: string;
+    kelas: string;
+  }) => {
+    if (!isTeacher) return;
+
+    const targetName = student.nickname.trim().toLowerCase();
+    const targetAbsen = student.absen.trim();
+    const targetKelas = student.kelas.trim().toUpperCase();
+
+    const isTarget = (item: QuizAttempt) =>
+      item.nickname.trim().toLowerCase() === targetName &&
+      item.absen.trim() === targetAbsen &&
+      item.kelas.trim().toUpperCase() === targetKelas;
+
+    const idsToDelete = new Set<string>();
+    for (const item of leaderboard) {
+      if (isTarget(item)) idsToDelete.add(item.id);
+    }
+    for (const item of allAttempts) {
+      if (isTarget(item)) idsToDelete.add(item.id);
+    }
+
+    const updatedLocal = loadLocalAttempts().filter((item) => !isTarget(item));
+    saveLocalAttempts(updatedLocal);
+    setLeaderboard((prev) => prev.filter((item) => !isTarget(item)));
+    setAllAttempts((prev) => prev.filter((item) => !isTarget(item)));
+
+    try {
+      await deleteAttemptsBatchFromFirestore(Array.from(idsToDelete));
+    } catch {
+      // fallback already cleared locally
+    }
+    await fetchRecords();
+  };
+
+  const handleDeleteAllAttempts = async () => {
+    if (!isTeacher) return;
+
+    saveLocalAttempts([]);
+    setLeaderboard([]);
+    setAllAttempts([]);
+
+    try {
+      await deleteAllAttemptsFromFirestore();
+    } catch {
+      // fallback already cleared locally
+    }
+    await fetchRecords();
+  };
+
+  const handleSaveSubjectKisiKisi = async (
+    subjectId: SubjectId,
+    studyTip: string,
+    kisiKisi: string[]
+  ) => {
+    if (!isTeacher) return;
+
+    const nextEntry: SubjectKisiKisiOverride = {
+      subjectId,
+      studyTip,
+      kisiKisi,
+    };
+    const nextOverrides = {
+      ...kisiKisiOverrides,
+      [subjectId]: nextEntry,
+    };
+    setKisiKisiOverrides(nextOverrides);
+    saveLocalKisiKisiOverrides(nextOverrides);
+
+    try {
+      await saveKisiKisiToFirestore(subjectId, studyTip, kisiKisi);
+    } catch {
+      // local override already updated
+    }
+  };
+
+  const handleResetSubjectKisiKisi = async (subjectId: SubjectId) => {
+    if (!isTeacher) return;
+
+    const nextOverrides = { ...kisiKisiOverrides };
+    delete nextOverrides[subjectId];
+    setKisiKisiOverrides(nextOverrides);
+    saveLocalKisiKisiOverrides(nextOverrides);
+
+    try {
+      await deleteKisiKisiOverrideFromFirestore(subjectId);
+    } catch {
+      // local override already removed
+    }
   };
 
   return (
@@ -228,7 +424,7 @@ export default function App() {
             The Learning Arena
           </button>
 
-          {/* Zone 2: Clean single-line text nav links */}
+          {/* Zone 2: 5 clean single-line text nav links */}
           {view !== 'quiz' && (
             <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
               <button
@@ -244,6 +440,17 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => openKisiKisi('all')}
+                className={`transition-colors whitespace-nowrap shrink-0 ${
+                  view === 'kisi_kisi'
+                    ? 'text-slate-900 underline decoration-[#0284C7] decoration-2 underline-offset-8'
+                    : 'hover:text-slate-900'
+                }`}
+              >
+                Kisi-kisi
+              </button>
+              <button
+                type="button"
                 onClick={() => setView('leaderboard')}
                 className={`transition-colors whitespace-nowrap shrink-0 ${
                   view === 'leaderboard'
@@ -251,7 +458,7 @@ export default function App() {
                     : 'hover:text-slate-900'
                 }`}
               >
-                Peringkat 10 Besar
+                Papan Peringkat
               </button>
               <button
                 type="button"
@@ -263,6 +470,18 @@ export default function App() {
                 }`}
               >
                 Histori Nilai
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeacherModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  isTeacher
+                    ? 'font-semibold text-emerald-700 hover:text-emerald-800'
+                    : 'hover:text-slate-900'
+                }`}
+              >
+                {isTeacher && <ShieldCheck className="h-4 w-4 shrink-0" />}
+                <span>{isTeacher ? 'Mode Guru' : 'Login Guru'}</span>
               </button>
             </nav>
           )}
@@ -288,7 +507,7 @@ export default function App() {
 
         {/* Mobile sub-nav links when not in quiz */}
         {view !== 'quiz' && (
-          <div className="flex items-center justify-center gap-6 border-t border-slate-100 px-4 py-2 text-xs font-medium text-slate-600 md:hidden">
+          <div className="flex flex-wrap items-center justify-center gap-4 border-t border-slate-100 px-4 py-2 text-xs font-medium text-slate-600 md:hidden">
             <button
               type="button"
               onClick={() => setView('home')}
@@ -300,12 +519,21 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => openKisiKisi('all')}
+              className={`whitespace-nowrap shrink-0 ${
+                view === 'kisi_kisi' ? 'font-semibold text-[#0284C7]' : ''
+              }`}
+            >
+              Kisi-kisi
+            </button>
+            <button
+              type="button"
               onClick={() => setView('leaderboard')}
               className={`whitespace-nowrap shrink-0 ${
                 view === 'leaderboard' ? 'font-semibold text-[#0284C7]' : ''
               }`}
             >
-              Peringkat 10 Besar
+              Papan Peringkat
             </button>
             <button
               type="button"
@@ -315,6 +543,15 @@ export default function App() {
               }`}
             >
               Histori Nilai
+            </button>
+            <button
+              type="button"
+              onClick={() => setTeacherModalOpen(true)}
+              className={`whitespace-nowrap shrink-0 ${
+                isTeacher ? 'font-semibold text-emerald-700' : ''
+              }`}
+            >
+              {isTeacher ? 'Mode Guru' : 'Login Guru'}
             </button>
           </div>
         )}
@@ -335,7 +572,7 @@ export default function App() {
                 </h1>
                 <p className="mt-4 text-base leading-relaxed text-slate-600">
                   Latihan soal pilihan ganda interaktif mencakup 10 mata pelajaran utama. Dapatkan
-                  skor akhir, umpan balik otomatis, pembahasan soal, peringkat sepuluh besar, dan
+                  skor akhir, umpan balik otomatis, pembahasan soal, papan peringkat siswa, dan
                   pantau histori perkembangan nilaimu.
                 </p>
 
@@ -351,11 +588,20 @@ export default function App() {
 
                   <button
                     type="button"
+                    onClick={() => openKisiKisi('all')}
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  >
+                    <ListChecks className="h-4 w-4 text-[#0284C7]" />
+                    Kisi-Kisi Mapel
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setView('leaderboard')}
                     className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
                   >
                     <Trophy className="h-4 w-4 text-amber-600" />
-                    Peringkat 10 Besar
+                    Papan Peringkat
                   </button>
 
                   <button
@@ -404,49 +650,88 @@ export default function App() {
                     Materi 10 Mata Pelajaran Kelas 5
                   </h2>
                   <p className="mt-1 text-sm text-slate-600">
-                    Semua mata pelajaran berikut diujikan dalam paket Simulasi TLA Lengkap.
+                    Pelajari kisi-kisi materi tiap mata pelajaran atau langsung mulai latihan 40 soal.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openStartModal()}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0284C7] hover:text-[#0369A1] whitespace-nowrap shrink-0"
-                >
-                  <span>Pilih Paket Soal</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-5">
+                  <button
+                    type="button"
+                    onClick={() => openKisiKisi('all')}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
+                  >
+                    <span>Lihat Semua Kisi-kisi</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openStartModal()}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0284C7] hover:text-[#0369A1] whitespace-nowrap shrink-0"
+                  >
+                    <span>Pilih Paket Soal</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                {SUBJECTS.map((subject, idx) => (
-                  <button
+                {effectiveSubjects.map((subject, idx) => (
+                  <article
                     key={subject.id}
-                    type="button"
-                    onClick={() => openStartModal({ mode: 'per_mapel', subjectId: subject.id })}
-                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-[#0284C7] hover:bg-slate-50/60"
+                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300"
                   >
-                    <div className="flex items-center justify-between text-xs text-slate-400">
-                      <span className="font-mono-num font-semibold">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <BookOpenCheck className="h-4 w-4 text-slate-400" />
+                    <button
+                      type="button"
+                      onClick={() => openStartModal({ mode: 'per_mapel', subjectId: subject.id })}
+                      className="text-left focus-visible:outline-2 focus-visible:outline-[#0284C7]"
+                    >
+                      <div className="flex items-center justify-between text-xs text-slate-400">
+                        <span className="font-mono-num font-semibold">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <BookOpenCheck className="h-4 w-4 text-slate-400" />
+                      </div>
+                      <div className="mt-3">
+                        <div className="text-sm font-bold text-slate-900">{subject.name}</div>
+                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">
+                          {subject.studyTip}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => openKisiKisi(subject.id)}
+                        className="font-medium text-slate-600 transition-colors hover:text-[#0284C7] whitespace-nowrap shrink-0"
+                      >
+                        {isTeacher ? 'Edit Kisi-kisi' : 'Kisi-kisi'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openStartModal({ mode: 'per_mapel', subjectId: subject.id })}
+                        className="inline-flex items-center gap-1 font-semibold text-[#0284C7] transition-colors hover:text-[#0369A1] whitespace-nowrap shrink-0"
+                      >
+                        <span>Latihan</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
                     </div>
-                    <div className="mt-3">
-                      <div className="text-sm font-bold text-slate-900">{subject.name}</div>
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">
-                        {subject.studyTip}
-                      </p>
-                    </div>
-                  </button>
+                  </article>
                 ))}
               </div>
             </section>
 
-            {/* Top 10 Leaderboard Preview on Home */}
+            {/* Leaderboard Section on Home */}
             <LeaderboardSection
               entries={leaderboard}
               isLoading={isLoadingData}
+              isTeacher={isTeacher}
               onStartQuiz={() => openStartModal()}
+              onStartSubjectQuiz={(subjectId) =>
+                openStartModal({ mode: 'per_mapel', subjectId })
+              }
+              onDeleteAttempt={handleDeleteAttempt}
+              onDeleteStudentAttempts={handleDeleteStudentAttempts}
+              onDeleteAllAttempts={handleDeleteAllAttempts}
+              onOpenTeacherLogin={() => setTeacherModalOpen(true)}
             />
           </div>
         )}
@@ -456,6 +741,7 @@ export default function App() {
             identity={identity}
             questions={activeQuestions}
             modeLabel={activeModeLabel}
+            isTeacher={isTeacher}
             onFinish={handleFinishQuiz}
             onCancel={() => setView('home')}
           />
@@ -477,7 +763,31 @@ export default function App() {
             <LeaderboardSection
               entries={leaderboard}
               isLoading={isLoadingData}
+              isTeacher={isTeacher}
               onStartQuiz={() => openStartModal()}
+              onStartSubjectQuiz={(subjectId) =>
+                openStartModal({ mode: 'per_mapel', subjectId })
+              }
+              onDeleteAttempt={handleDeleteAttempt}
+              onDeleteStudentAttempts={handleDeleteStudentAttempts}
+              onDeleteAllAttempts={handleDeleteAllAttempts}
+              onOpenTeacherLogin={() => setTeacherModalOpen(true)}
+            />
+          </div>
+        )}
+
+        {view === 'kisi_kisi' && (
+          <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+            <KisiKisiSection
+              subjects={effectiveSubjects}
+              customizedSubjectIds={customizedSubjectIds}
+              initialSubjectId={kisiKisiSubject}
+              isTeacher={isTeacher}
+              onStartSubject={(subjectId) => openStartModal({ mode: 'per_mapel', subjectId })}
+              onStartFullSimulation={() => openStartModal({ mode: 'simulasi_20' })}
+              onSaveSubjectKisiKisi={handleSaveSubjectKisiKisi}
+              onResetSubjectKisiKisi={handleResetSubjectKisiKisi}
+              onOpenTeacherLogin={() => setTeacherModalOpen(true)}
             />
           </div>
         )}
@@ -488,7 +798,10 @@ export default function App() {
               attempts={allAttempts}
               currentIdentity={identity}
               isLoading={isLoadingData}
+              isTeacher={isTeacher}
               onStartQuiz={() => openStartModal()}
+              onDeleteAttempt={handleDeleteAttempt}
+              onDeleteAllAttempts={handleDeleteAllAttempts}
             />
           </div>
         )}
@@ -497,16 +810,39 @@ export default function App() {
       {/* Start Gate Window ("Jendela MULAI") */}
       <StartModal
         isOpen={startModalOpen}
+        subjects={effectiveSubjects}
         initialIdentity={identity}
         initialConfig={modalPresetConfig}
         onClose={() => setStartModalOpen(false)}
         onStart={handleStartQuiz}
       />
 
+      {/* Teacher Login & Full Access Dialog */}
+      <TeacherLoginModal
+        isOpen={teacherModalOpen}
+        isTeacher={isTeacher}
+        onClose={() => setTeacherModalOpen(false)}
+        onLoginSuccess={() => setIsTeacher(true)}
+        onLogout={() => setIsTeacher(false)}
+        onNavigate={(target) => {
+          setView(target);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
+
       <footer className="mt-16 border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-5 text-xs text-slate-500 sm:px-6">
           <span>The Learning Arena (TLA) · Simulasi Sumatif Akhir Semester Kelas 5</span>
-          <span>10 Mata Pelajaran · Pilihan Ganda Interaktif</span>
+          <div className="flex items-center gap-4">
+            <span>10 Mata Pelajaran · Pilihan Ganda Interaktif</span>
+            <button
+              type="button"
+              onClick={() => setTeacherModalOpen(true)}
+              className="font-medium text-slate-600 hover:text-slate-900"
+            >
+              {isTeacher ? 'Mode Guru Aktif' : 'Login Guru'}
+            </button>
+          </div>
         </div>
       </footer>
     </div>

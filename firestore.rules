@@ -15,6 +15,10 @@ service cloud.firestore {
       return request.resource.data;
     }
 
+    function existing() {
+      return resource.data;
+    }
+
     function isValidQuizAttempt(data, attemptId) {
       return data.keys().hasAll([
         'id',
@@ -64,12 +68,62 @@ service cloud.firestore {
       && data.subjectBreakdown[0] is map;
     }
 
-    // Public classroom scoreboard and quiz history (no PII stored)
+    function isValidSubjectId(subjectId) {
+      return subjectId is string
+        && subjectId.size() >= 3
+        && subjectId.size() <= 32
+        && subjectId in [
+          'pancasila',
+          'matematika',
+          'ipas',
+          'bahasa_indonesia',
+          'bahasa_jawa',
+          'bahasa_inggris',
+          'seni_musik',
+          'seni_rupa',
+          'pendidikan_agama',
+          'pjok'
+        ];
+    }
+
+    function isValidSubjectKisiKisi(data, subjectId) {
+      return data.keys().hasAll(['subjectId', 'studyTip', 'kisiKisi', 'updatedAt'])
+        && data.keys().hasOnly(['subjectId', 'studyTip', 'kisiKisi', 'updatedAt'])
+        && isValidSubjectId(subjectId)
+        && data.subjectId is string
+        && data.subjectId == subjectId
+        && data.studyTip is string
+        && data.studyTip.size() >= 5
+        && data.studyTip.size() <= 300
+        && data.kisiKisi is list
+        && data.kisiKisi.size() >= 1
+        && data.kisiKisi.size() <= 15
+        && data.kisiKisi[0] is string
+        && data.kisiKisi[0].size() >= 3
+        && data.kisiKisi[0].size() <= 300
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // Classroom scoreboard and quiz history
     match /attempts/{attemptId} {
       allow get: if isValidId(attemptId);
       allow list: if request.query.limit != null && request.query.limit <= 200;
       allow create: if isValidId(attemptId) && isValidQuizAttempt(incoming(), attemptId);
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(attemptId);
+    }
+
+    // Per-subject study blueprint (kisi-kisi) managed by teacher
+    match /kisi_kisi/{subjectId} {
+      allow get: if isValidSubjectId(subjectId);
+      allow list: if request.query.limit != null && request.query.limit <= 20;
+      allow create: if isValidId(subjectId) && isValidSubjectKisiKisi(incoming(), subjectId);
+      allow update: if isValidId(subjectId)
+        && isValidSubjectKisiKisi(incoming(), subjectId)
+        && incoming().subjectId == existing().subjectId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['studyTip', 'kisiKisi', 'updatedAt']);
+      allow delete: if isValidSubjectId(subjectId);
     }
   }
 }

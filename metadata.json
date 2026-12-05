@@ -1,6 +1,6 @@
 {
   "name": "The Learning Arena (TLA)",
-  "description": "Simulasi Sumatif Akhir Semester Kelas 5 untuk menguji pemahaman materi 10 mata pelajaran dengan skor otomatis, umpan balik, papan peringkat 10 besar, dan histori kuis.",
+  "description": "Simulasi Sumatif Akhir Semester Kelas 5 untuk menguji pemahaman materi 10 mata pelajaran dengan skor otomatis, umpan balik, papan peringkat siswa, dan histori kuis.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

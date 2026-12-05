@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, CheckCircle2, Clock } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CheckCircle2, Clock, Eye } from 'lucide-react';
 import { SUBJECT_MAP } from '../data/questions';
 import { Question, StudentIdentity } from '../types';
 import { formatDuration } from '../utils/feedback';
@@ -8,6 +8,7 @@ interface QuizArenaProps {
   identity: StudentIdentity;
   questions: Question[];
   modeLabel: string;
+  isTeacher?: boolean;
   onFinish: (answers: Record<string, number>, durationSeconds: number) => void;
   onCancel: () => void;
 }
@@ -18,6 +19,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   identity,
   questions,
   modeLabel,
+  isTeacher = false,
   onFinish,
   onCancel,
 }) => {
@@ -25,6 +27,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const [showTeacherKey, setShowTeacherKey] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -117,10 +120,23 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
         {/* Main Question Card */}
         <div className="lg:col-span-8">
           <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
-            <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
-              <span className="font-semibold text-[#0284C7]">{subjectInfo.name}</span>
-              <span aria-hidden="true">·</span>
-              <span>{currentQuestion.topic}</span>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-[#0284C7]">{subjectInfo.name}</span>
+                <span aria-hidden="true">·</span>
+                <span>{currentQuestion.topic}</span>
+              </div>
+
+              {isTeacher && (
+                <button
+                  type="button"
+                  onClick={() => setShowTeacherKey((prev) => !prev)}
+                  className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-800 whitespace-nowrap shrink-0"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>{showTeacherKey ? 'Sembunyikan Kunci' : 'Kunci Guru'}</span>
+                </button>
+              )}
             </div>
 
             <h2 className="text-base font-semibold leading-relaxed text-slate-900 sm:text-lg">
@@ -157,6 +173,19 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
                 );
               })}
             </div>
+
+            {isTeacher && showTeacherKey && (
+              <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-emerald-950">
+                <div>
+                  <span className="font-semibold">Kunci Jawaban: </span>
+                  <span className="font-bold">
+                    {OPTION_LETTERS[currentQuestion.correctIndex]}.{' '}
+                    {currentQuestion.options[currentQuestion.correctIndex]}
+                  </span>
+                </div>
+                <p className="mt-1 text-emerald-900">{currentQuestion.explanation}</p>
+              </div>
+            )}
 
             {/* Bottom Navigation */}
             <div className="mt-8 flex items-center justify-between border-t border-slate-200 pt-5">

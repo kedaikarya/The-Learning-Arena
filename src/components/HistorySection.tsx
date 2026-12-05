@@ -1,27 +1,39 @@
 import React, { useMemo, useState } from 'react';
-import { History, Search, TrendingUp, ChevronDown, ChevronUp, Play } from 'lucide-react';
+import { History, Search, ChevronDown, ChevronUp, Play, Trash2, ShieldCheck } from 'lucide-react';
 import { QuizAttempt, StudentIdentity } from '../types';
 import { formatDateTime, formatDuration } from '../utils/feedback';
+import { ScoreTrendChart } from './ScoreTrendChart';
 
 interface HistorySectionProps {
   attempts: QuizAttempt[];
   currentIdentity: StudentIdentity;
   isLoading: boolean;
+  isTeacher?: boolean;
   onStartQuiz: () => void;
+  onDeleteAttempt?: (attemptId: string) => Promise<void>;
+  onDeleteAllAttempts?: () => Promise<void>;
 }
 
 export const HistorySection: React.FC<HistorySectionProps> = ({
   attempts,
   currentIdentity,
   isLoading,
+  isTeacher = false,
   onStartQuiz,
+  onDeleteAttempt,
+  onDeleteAllAttempts,
 }) => {
-  const [searchName, setSearchName] = useState(currentIdentity.nickname || '');
+  const [searchName, setSearchName] = useState(
+    isTeacher ? '' : currentIdentity.nickname || ''
+  );
   const [kelasFilter, setKelasFilter] = useState<string>('semua');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const uniqueClasses = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(['5A', '5B']);
     attempts.forEach((a) => {
       if (a.kelas) set.add(a.kelas.toUpperCase());
     });
@@ -61,8 +73,29 @@ export const HistorySection: React.FC<HistorySectionProps> = ({
     return { total, avg, best, delta };
   }, [filteredAttempts, chronological]);
 
-  // Build SVG line points for score trend (up to last 12 attempts)
   const chartPoints = chronological.slice(-12);
+
+  const handleDeleteSingle = async (attemptId: string) => {
+    if (!onDeleteAttempt) return;
+    setIsDeleting(true);
+    try {
+      await onDeleteAttempt(attemptId);
+      setConfirmDeleteId(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleDeleteAll = async () => {
+    if (!onDeleteAllAttempts) return;
+    setIsDeleting(true);
+    try {
+      await onDeleteAllAttempts();
+      setConfirmDeleteAll(false);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   return (
     <section className="space-y-6">
@@ -85,6 +118,58 @@ export const HistorySection: React.FC<HistorySectionProps> = ({
           Latihan Baru
         </button>
       </div>
+
+      {/* Teacher Mode Controls */}
+      {isTeacher && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900 sm:text-sm">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
+              <span>
+                Mode Guru Aktif · Kamu dapat memantau dan menghapus seluruh histori nilai siswa.
+              </span>
+            </div>
+
+            {attempts.length > 0 && onDeleteAllAttempts && (
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setConfirmDeleteAll((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50 whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Hapus Semua Histori</span>
+              </button>
+            )}
+          </div>
+
+          {confirmDeleteAll && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-emerald-200/80 pt-3 text-xs">
+              <span className="font-semibold text-red-800">
+                Yakin hapus seluruh {attempts.length} riwayat nilai siswa?
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => setConfirmDeleteAll(false)}
+                  className="rounded-lg bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={handleDeleteAll}
+                  className="rounded-lg bg-red-600 px-3.5 py-1.5 font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {isDeleting ? 'Menghapus...' : 'Ya, Hapus Semua'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Filter Toolbar */}
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -175,118 +260,15 @@ export const HistorySection: React.FC<HistorySectionProps> = ({
             </div>
           </div>
 
-          {/* Score Trend SVG Chart */}
-          {chartPoints.length >= 2 && (
-            <div className="rounded-xl border border-slate-200 bg-white p-6">
-              <div className="mb-4 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4 text-[#0284C7]" />
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Grafik Perkembangan Skor ({chartPoints.length} Percobaan Terakhir)
-                  </h3>
-                </div>
-                <span className="text-xs text-slate-500">Skala 0 – 100</span>
-              </div>
-
-              <div className="w-full overflow-x-auto">
-                <svg
-                  viewBox="0 0 640 180"
-                  className="h-44 w-full min-w-[420px]"
-                  role="img"
-                  aria-label="Grafik perkembangan nilai siswa"
-                >
-                  {/* Grid lines */}
-                  {[0, 25, 50, 75, 100].map((val) => {
-                    const y = 145 - (val / 100) * 120;
-                    return (
-                      <g key={val}>
-                        <line
-                          x1={40}
-                          y1={y}
-                          x2={615}
-                          y2={y}
-                          stroke="#E2E8F0"
-                          strokeDasharray={val === 0 ? undefined : '4 4'}
-                        />
-                        <text
-                          x={32}
-                          y={y + 4}
-                          textAnchor="end"
-                          className="fill-slate-400 text-[10px]"
-                          style={{ fontFamily: 'JetBrains Mono, monospace' }}
-                        >
-                          {val}
-                        </text>
-                      </g>
-                    );
-                  })}
-
-                  {/* Connecting polyline */}
-                  <polyline
-                    fill="none"
-                    stroke="#0284C7"
-                    strokeWidth="2.5"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    points={chartPoints
-                      .map((pt, i) => {
-                        const x =
-                          chartPoints.length === 1
-                            ? 320
-                            : 60 + (i / (chartPoints.length - 1)) * 530;
-                        const y = 145 - (pt.score / 100) * 120;
-                        return `${x},${y}`;
-                      })
-                      .join(' ')}
-                  />
-
-                  {/* Data nodes */}
-                  {chartPoints.map((pt, i) => {
-                    const x =
-                      chartPoints.length === 1
-                        ? 320
-                        : 60 + (i / (chartPoints.length - 1)) * 530;
-                    const y = 145 - (pt.score / 100) * 120;
-                    return (
-                      <g key={pt.id}>
-                        <circle
-                          cx={x}
-                          cy={y}
-                          r={5}
-                          fill="#FFFFFF"
-                          stroke="#0284C7"
-                          strokeWidth="2.5"
-                        />
-                        <text
-                          x={x}
-                          y={y - 10}
-                          textAnchor="middle"
-                          className="fill-slate-800 text-[11px] font-bold"
-                          style={{ fontFamily: 'JetBrains Mono, monospace' }}
-                        >
-                          {pt.score}
-                        </text>
-                        <text
-                          x={x}
-                          y={168}
-                          textAnchor="middle"
-                          className="fill-slate-500 text-[10px]"
-                        >
-                          #{i + 1}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </svg>
-              </div>
-            </div>
-          )}
+          {/* Score Trend Recharts Visualization */}
+          {chartPoints.length >= 1 && <ScoreTrendChart attempts={chronological} />}
 
           {/* Chronological Attempts List */}
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             <div className="divide-y divide-slate-200">
               {filteredAttempts.map((item) => {
                 const isExpanded = expandedId === item.id;
+                const isConfirmingDelete = isTeacher && confirmDeleteId === item.id;
                 const scoreTone =
                   item.score >= 75
                     ? 'text-emerald-700'
@@ -321,13 +303,26 @@ export const HistorySection: React.FC<HistorySectionProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-3">
                         <div className="text-right">
                           <div className="text-[11px] text-slate-400">Skor</div>
                           <div className={`font-mono-num text-xl font-bold ${scoreTone}`}>
                             {item.score}
                           </div>
                         </div>
+
+                        {isTeacher && onDeleteAttempt && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDeleteId(isConfirmingDelete ? null : item.id)
+                            }
+                            aria-label={`Hapus riwayat ${item.nickname}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
 
                         {item.subjectBreakdown && item.subjectBreakdown.length > 0 && (
                           <button
@@ -346,6 +341,32 @@ export const HistorySection: React.FC<HistorySectionProps> = ({
                       </div>
                     </div>
 
+                    {isConfirmingDelete && (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs">
+                        <span className="font-medium text-red-800">
+                          Hapus riwayat nilai ini ({item.nickname} · Skor {item.score})?
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-md bg-white px-2.5 py-1 font-medium text-slate-600 hover:bg-slate-100"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => handleDeleteSingle(item.id)}
+                            className="rounded-md bg-red-600 px-3 py-1 font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                          >
+                            {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {isExpanded && item.subjectBreakdown && (
                       <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-5">
                         {item.subjectBreakdown.map((sub) => (
@@ -356,7 +377,7 @@ export const HistorySection: React.FC<HistorySectionProps> = ({
                             <div className="truncate font-medium text-slate-700">
                               {sub.subjectName}
                             </div>
-                            <div className="font-mono-num mt-0.5 text-slate-900 font-semibold">
+                            <div className="font-mono-num mt-0.5 font-semibold text-slate-900">
                               {sub.correct}/{sub.total} ({sub.percentage}%)
                             </div>
                           </div>

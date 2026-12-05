@@ -15,6 +15,7 @@ export interface SubjectInfo {
   name: string;
   shortName: string;
   studyTip: string;
+  kisiKisi: string[];
 }
 
 export interface Question {

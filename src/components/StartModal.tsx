@@ -1,28 +1,31 @@
 import React, { useEffect, useState } from 'react';
 import { X, Play, BookOpen, Layers } from 'lucide-react';
 import { SUBJECTS } from '../data/questions';
-import { QuizConfig, QuizMode, StudentIdentity, SubjectId } from '../types';
+import { QuizConfig, QuizMode, StudentIdentity, SubjectId, SubjectInfo } from '../types';
 
 interface StartModalProps {
   isOpen: boolean;
+  subjects?: SubjectInfo[];
   initialIdentity: StudentIdentity;
   initialConfig: QuizConfig;
   onClose: () => void;
   onStart: (identity: StudentIdentity, config: QuizConfig) => void;
 }
 
-const PRESET_CLASSES = ['5A', '5B', '5C', '5D'];
+const CLASS_OPTIONS = ['5A', '5B'] as const;
 
 export const StartModal: React.FC<StartModalProps> = ({
   isOpen,
+  subjects = SUBJECTS,
   initialIdentity,
   initialConfig,
   onClose,
   onStart,
 }) => {
+  const normalizedInitialClass = initialIdentity.kelas === '5B' ? '5B' : '5A';
   const [nickname, setNickname] = useState(initialIdentity.nickname);
   const [absen, setAbsen] = useState(initialIdentity.absen);
-  const [kelas, setKelas] = useState(initialIdentity.kelas || '5A');
+  const [kelas, setKelas] = useState<string>(normalizedInitialClass);
   const [mode, setMode] = useState<QuizMode>(initialConfig.mode);
   const [subjectId, setSubjectId] = useState<SubjectId>(initialConfig.subjectId || 'pancasila');
   const [error, setError] = useState('');
@@ -38,6 +41,8 @@ export const StartModal: React.FC<StartModalProps> = ({
   }, [isOpen, initialConfig]);
 
   if (!isOpen) return null;
+
+  const selectedSubjectInfo = subjects.find((s) => s.id === subjectId) || subjects[0];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,7 +77,7 @@ export const StartModal: React.FC<StartModalProps> = ({
       aria-modal="true"
       aria-labelledby="start-modal-title"
     >
-      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div>
             <h2 id="start-modal-title" className="text-lg font-bold text-slate-900">
@@ -141,33 +146,18 @@ export const StartModal: React.FC<StartModalProps> = ({
                 >
                   Kelas
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="student-kelas"
-                    type="text"
-                    maxLength={12}
-                    value={kelas}
-                    onChange={(e) => setKelas(e.target.value)}
-                    placeholder="5A"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#0284C7]/20"
-                  />
-                </div>
-                <div className="mt-2 flex items-center gap-1.5">
-                  {PRESET_CLASSES.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setKelas(preset)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                        kelas.toUpperCase() === preset
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {preset}
-                    </button>
+                <select
+                  id="student-kelas"
+                  value={kelas}
+                  onChange={(e) => setKelas(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#0284C7]/20"
+                >
+                  {CLASS_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      Kelas {opt}
+                    </option>
                   ))}
-                </div>
+                </select>
               </div>
             </div>
           </div>
@@ -261,25 +251,43 @@ export const StartModal: React.FC<StartModalProps> = ({
             </div>
 
             {mode === 'per_mapel' && (
-              <div className="mt-3">
-                <label
-                  htmlFor="subject-select"
-                  className="mb-1 block text-xs font-medium text-slate-600"
-                >
-                  Pilih Mata Pelajaran
-                </label>
-                <select
-                  id="subject-select"
-                  value={subjectId}
-                  onChange={(e) => setSubjectId(e.target.value as SubjectId)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#0284C7]/20"
-                >
-                  {SUBJECTS.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <label
+                    htmlFor="subject-select"
+                    className="mb-1 block text-xs font-medium text-slate-600"
+                  >
+                    Pilih Mata Pelajaran
+                  </label>
+                  <select
+                    id="subject-select"
+                    value={subjectId}
+                    onChange={(e) => setSubjectId(e.target.value as SubjectId)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#0284C7]/20"
+                  >
+                    {subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-xs font-semibold text-slate-700">
+                    Kisi-Kisi Materi {selectedSubjectInfo.shortName}:
+                  </div>
+                  <ul className="mt-1.5 space-y-1 text-xs leading-relaxed text-slate-600">
+                    {selectedSubjectInfo.kisiKisi.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="font-mono-num text-[11px] font-semibold text-slate-400 shrink-0">
+                          {idx + 1}.
+                        </span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             )}
           </div>

@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDocFromServer,
   getDocs,
@@ -11,9 +12,10 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { QuizAttempt } from './types';
+import { QuizAttempt, SubjectId } from './types';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -83,23 +85,28 @@ async function testConnection() {
 testConnection();
 
 const ATTEMPTS_COLLECTION = 'attempts';
+const KISI_KISI_COLLECTION = 'kisi_kisi';
+
+export interface SubjectKisiKisiOverride {
+  subjectId: SubjectId;
+  studyTip: string;
+  kisiKisi: string[];
+}
 
 export async function fetchLeaderboardFromFirestore(): Promise<QuizAttempt[]> {
   try {
     const q = query(
       collection(db, ATTEMPTS_COLLECTION),
       orderBy('score', 'desc'),
-      limit(50)
+      limit(200)
     );
     const snapshot = await getDocs(q);
     const items = snapshot.docs.map((d) => d.data() as QuizAttempt);
-    return items
-      .sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score;
-        if (a.durationSeconds !== b.durationSeconds) return a.durationSeconds - b.durationSeconds;
-        return new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime();
-      })
-      .slice(0, 10);
+    return items.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.durationSeconds !== b.durationSeconds) return a.durationSeconds - b.durationSeconds;
+      return new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime();
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, ATTEMPTS_COLLECTION);
   }
@@ -156,5 +163,123 @@ export async function saveAttemptToFirestore(attempt: QuizAttempt): Promise<void
     await setDoc(doc(db, ATTEMPTS_COLLECTION, safeId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, docPath);
+  }
+}
+
+export async function deleteAttemptFromFirestore(attemptId: string): Promise<void> {
+  const safeId = attemptId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId || safeId.length < 4) return;
+  const docPath = `${ATTEMPTS_COLLECTION}/${safeId}`;
+  try {
+    await deleteDoc(doc(db, ATTEMPTS_COLLECTION, safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, docPath);
+  }
+}
+
+export async function deleteAttemptsBatchFromFirestore(attemptIds: string[]): Promise<void> {
+  const safeIds = Array.from(
+    new Set(
+      attemptIds
+        .map((id) => id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128))
+        .filter((id) => id.length >= 4)
+    )
+  );
+  if (safeIds.length === 0) return;
+
+  try {
+    for (let i = 0; i < safeIds.length; i += 400) {
+      const chunk = safeIds.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.delete(doc(db, ATTEMPTS_COLLECTION, id));
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, ATTEMPTS_COLLECTION);
+  }
+}
+
+export async function deleteAllAttemptsFromFirestore(): Promise<void> {
+  try {
+    while (true) {
+      const q = query(collection(db, ATTEMPTS_COLLECTION), limit(200));
+      const snapshot = await getDocs(q);
+      if (snapshot.empty) break;
+
+      const batch = writeBatch(db);
+      snapshot.docs.forEach((docSnap) => {
+        batch.delete(docSnap.ref);
+      });
+      await batch.commit();
+
+      if (snapshot.size < 200) break;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, ATTEMPTS_COLLECTION);
+  }
+}
+
+export async function fetchKisiKisiFromFirestore(): Promise<SubjectKisiKisiOverride[]> {
+  try {
+    const q = query(collection(db, KISI_KISI_COLLECTION), limit(20));
+    const snapshot = await getDocs(q);
+    return snapshot.docs
+      .map((d) => d.data() as SubjectKisiKisiOverride)
+      .filter(
+        (item) =>
+          typeof item.subjectId === 'string' &&
+          typeof item.studyTip === 'string' &&
+          Array.isArray(item.kisiKisi) &&
+          item.kisiKisi.length > 0
+      );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, KISI_KISI_COLLECTION);
+  }
+}
+
+export async function saveKisiKisiToFirestore(
+  subjectId: SubjectId,
+  studyTip: string,
+  kisiKisi: string[]
+): Promise<void> {
+  const cleanTip = studyTip.trim().slice(0, 300);
+  const safeTip =
+    cleanTip.length >= 5
+      ? cleanTip
+      : 'Pelajari kembali pokok bahasan utama pada mata pelajaran ini.';
+
+  const cleanIndicators = kisiKisi
+    .map((line) => line.trim().slice(0, 300))
+    .filter((line) => line.length >= 3)
+    .slice(0, 15);
+
+  const safeIndicators =
+    cleanIndicators.length > 0
+      ? cleanIndicators
+      : ['Pemahaman materi pokok semester mata pelajaran ini.'];
+
+  const docPath = `${KISI_KISI_COLLECTION}/${subjectId}`;
+  try {
+    await setDoc(doc(db, KISI_KISI_COLLECTION, subjectId), {
+      subjectId,
+      studyTip: safeTip,
+      kisiKisi: safeIndicators,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, docPath);
+  }
+}
+
+export async function deleteKisiKisiOverrideFromFirestore(
+  subjectId: SubjectId
+): Promise<void> {
+  const docPath = `${KISI_KISI_COLLECTION}/${subjectId}`;
+  try {
+    await deleteDoc(doc(db, KISI_KISI_COLLECTION, subjectId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, docPath);
   }
 }

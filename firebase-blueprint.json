@@ -26,7 +26,7 @@
         },
         "kelas": {
           "type": "string",
-          "description": "Kelas siswa (misal 5A, 5B)",
+          "description": "Kelas siswa (5A atau 5B)",
           "minLength": 1,
           "maxLength": 20
         },
@@ -89,6 +89,48 @@
         "createdAt",
         "subjectBreakdown"
       ]
+    },
+    "SubjectKisiKisi": {
+      "title": "SubjectKisiKisi",
+      "description": "Kisi-kisi materi dan fokus belajar per mata pelajaran yang dapat diperbarui oleh guru.",
+      "type": "object",
+      "properties": {
+        "subjectId": {
+          "type": "string",
+          "description": "ID mata pelajaran kelas 5",
+          "enum": [
+            "pancasila",
+            "matematika",
+            "ipas",
+            "bahasa_indonesia",
+            "bahasa_jawa",
+            "bahasa_inggris",
+            "seni_musik",
+            "seni_rupa",
+            "pendidikan_agama",
+            "pjok"
+          ],
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z_]+$"
+        },
+        "studyTip": {
+          "type": "string",
+          "description": "Ringkasan fokus belajar mata pelajaran",
+          "minLength": 5,
+          "maxLength": 300
+        },
+        "kisiKisi": {
+          "type": "array",
+          "description": "Daftar indikator kisi-kisi materi (1 sampai 15 butir)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp Firestore saat kisi-kisi diperbarui"
+        }
+      },
+      "required": ["subjectId", "studyTip", "kisiKisi", "updatedAt"]
     }
   },
   "firestore": {
@@ -96,7 +138,13 @@
       "schema": {
         "$ref": "#/entities/QuizAttempt"
       },
-      "description": "Koleksi publik hasil latihan siswa untuk peringkat 10 besar dan histori perkembangan nilai."
+      "description": "Koleksi hasil latihan siswa untuk papan peringkat dan histori perkembangan nilai."
+    },
+    "/kisi_kisi/{subjectId}": {
+      "schema": {
+        "$ref": "#/entities/SubjectKisiKisi"
+      },
+      "description": "Koleksi kisi-kisi materi per mata pelajaran yang dikelola oleh guru."
     }
   }
 }
