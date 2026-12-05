@@ -1,0 +1,313 @@
+import React, { useEffect, useState } from 'react';
+import { X, Play, BookOpen, Layers } from 'lucide-react';
+import { SUBJECTS } from '../data/questions';
+import { QuizConfig, QuizMode, StudentIdentity, SubjectId } from '../types';
+
+interface StartModalProps {
+  isOpen: boolean;
+  initialIdentity: StudentIdentity;
+  initialConfig: QuizConfig;
+  onClose: () => void;
+  onStart: (identity: StudentIdentity, config: QuizConfig) => void;
+}
+
+const PRESET_CLASSES = ['5A', '5B', '5C', '5D'];
+
+export const StartModal: React.FC<StartModalProps> = ({
+  isOpen,
+  initialIdentity,
+  initialConfig,
+  onClose,
+  onStart,
+}) => {
+  const [nickname, setNickname] = useState(initialIdentity.nickname);
+  const [absen, setAbsen] = useState(initialIdentity.absen);
+  const [kelas, setKelas] = useState(initialIdentity.kelas || '5A');
+  const [mode, setMode] = useState<QuizMode>(initialConfig.mode);
+  const [subjectId, setSubjectId] = useState<SubjectId>(initialConfig.subjectId || 'pancasila');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setMode(initialConfig.mode);
+      if (initialConfig.subjectId) {
+        setSubjectId(initialConfig.subjectId);
+      }
+      setError('');
+    }
+  }, [isOpen, initialConfig]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = nickname.trim();
+    const cleanAbsen = absen.trim();
+    const cleanKelas = kelas.trim();
+
+    if (!cleanName) {
+      setError('Nama panggilan wajib diisi terlebih dahulu.');
+      return;
+    }
+    if (!cleanAbsen) {
+      setError('Nomor absen wajib diisi.');
+      return;
+    }
+    if (!cleanKelas) {
+      setError('Kelas wajib diisi.');
+      return;
+    }
+
+    setError('');
+    onStart(
+      { nickname: cleanName, absen: cleanAbsen, kelas: cleanKelas },
+      { mode, subjectId: mode === 'per_mapel' ? subjectId : undefined }
+    );
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="start-modal-title"
+    >
+      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
+        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+          <div>
+            <h2 id="start-modal-title" className="text-lg font-bold text-slate-900">
+              Mulai Simulasi TLA Kelas 5
+            </h2>
+            <p className="text-xs text-slate-500">
+              Isi identitas dirimu sebelum mengerjakan latihan soal.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup jendela mulai"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-[#0284C7]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+          {/* Student Identity */}
+          <div className="space-y-4">
+            <div>
+              <label
+                htmlFor="student-nickname"
+                className="mb-1.5 block text-sm font-semibold text-slate-800"
+              >
+                Nama Panggilan
+              </label>
+              <input
+                id="student-nickname"
+                type="text"
+                maxLength={35}
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder="Contoh: Alya, Bima, Raka"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#0284C7]/20"
+                autoFocus
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="student-absen"
+                  className="mb-1.5 block text-sm font-semibold text-slate-800"
+                >
+                  Nomor Absen
+                </label>
+                <input
+                  id="student-absen"
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={absen}
+                  onChange={(e) => setAbsen(e.target.value)}
+                  placeholder="Contoh: 12"
+                  className="font-mono-num w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#0284C7]/20"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="student-kelas"
+                  className="mb-1.5 block text-sm font-semibold text-slate-800"
+                >
+                  Kelas
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="student-kelas"
+                    type="text"
+                    maxLength={12}
+                    value={kelas}
+                    onChange={(e) => setKelas(e.target.value)}
+                    placeholder="5A"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#0284C7]/20"
+                  />
+                </div>
+                <div className="mt-2 flex items-center gap-1.5">
+                  {PRESET_CLASSES.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setKelas(preset)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                        kelas.toUpperCase() === preset
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Quiz Mode */}
+          <div className="border-t border-slate-200 pt-4">
+            <span className="mb-2 block text-sm font-semibold text-slate-800">
+              Pilih Paket Soal
+            </span>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setMode('simulasi_20')}
+                className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+                  mode === 'simulasi_20'
+                    ? 'border-[#0284C7] bg-[#0284C7]/5'
+                    : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <Layers
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    mode === 'simulasi_20' ? 'text-[#0284C7]' : 'text-slate-400'
+                  }`}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      Simulasi TLA Lengkap (20 Soal)
+                    </span>
+                    <span className="font-mono-num text-xs text-slate-500">10 Mapel</span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Mencakup 2 soal pilihan ganda dari setiap 10 mata pelajaran.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMode('simulasi_30')}
+                className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+                  mode === 'simulasi_30'
+                    ? 'border-[#0284C7] bg-[#0284C7]/5'
+                    : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <Layers
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    mode === 'simulasi_30' ? 'text-[#0284C7]' : 'text-slate-400'
+                  }`}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      Simulasi TLA Penuh (30 Soal)
+                    </span>
+                    <span className="font-mono-num text-xs text-slate-500">10 Mapel</span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Paket lengkap 3 soal dari setiap 10 mata pelajaran untuk uji pemahaman menyeluruh.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMode('per_mapel')}
+                className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+                  mode === 'per_mapel'
+                    ? 'border-[#0284C7] bg-[#0284C7]/5'
+                    : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <BookOpen
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    mode === 'per_mapel' ? 'text-[#0284C7]' : 'text-slate-400'
+                  }`}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      Latihan 1 Mata Pelajaran
+                    </span>
+                    <span className="font-mono-num text-xs text-slate-500">40 Soal</span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Fokus melatih 40 soal satu mata pelajaran tertentu sesuai pilihanmu.
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            {mode === 'per_mapel' && (
+              <div className="mt-3">
+                <label
+                  htmlFor="subject-select"
+                  className="mb-1 block text-xs font-medium text-slate-600"
+                >
+                  Pilih Mata Pelajaran
+                </label>
+                <select
+                  id="subject-select"
+                  value={subjectId}
+                  onChange={(e) => setSubjectId(e.target.value as SubjectId)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#0284C7]/20"
+                >
+                  {SUBJECTS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {error && (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {error}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] focus-visible:outline-2 focus-visible:outline-[#0284C7] whitespace-nowrap shrink-0"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              Mulai Kuis
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
