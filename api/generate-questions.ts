@@ -403,8 +403,8 @@ const MODEL_ATTEMPTS: Array<{
   delayMs: number;
   timeoutMs: number;
 }> = [
-  { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayMs: 0, timeoutMs: 26000 },
-  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 600, timeoutMs: 24000 },
+  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 0, timeoutMs: 26000 },
+  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 800, timeoutMs: 24000 },
 ];
 
 async function generateBatch(
