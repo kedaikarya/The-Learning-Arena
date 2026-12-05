@@ -12,6 +12,7 @@ import {
 import { SUBJECT_MAP } from '../data/questions';
 import { Question, QuizAttempt } from '../types';
 import { formatDuration, generateAutoFeedback } from '../utils/feedback';
+import { MathVisualFigure } from './MathVisualFigure';
 
 interface ResultViewProps {
   attempt: QuizAttempt;
@@ -290,6 +291,8 @@ export const ResultView: React.FC<ResultViewProps> = ({
                   </div>
 
                   <p className="text-sm font-medium leading-relaxed text-slate-900">{q.prompt}</p>
+
+                  <MathVisualFigure subjectId={q.subjectId} visual={q.mathVisual} compact />
 
                   <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                     <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">

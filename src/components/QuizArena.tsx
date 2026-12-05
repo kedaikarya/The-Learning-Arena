@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, CheckCircle2, Clock, Eye, RefreshCw } from '
 import { SUBJECT_MAP } from '../data/questions';
 import { Question, StudentIdentity } from '../types';
 import { formatDuration } from '../utils/feedback';
+import { MathVisualFigure } from './MathVisualFigure';
 
 interface QuizArenaProps {
   identity: StudentIdentity;
@@ -167,6 +168,11 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
             <h2 className="text-base font-semibold leading-relaxed text-slate-900 sm:text-lg">
               {currentQuestion.prompt}
             </h2>
+
+            <MathVisualFigure
+              subjectId={currentQuestion.subjectId}
+              visual={currentQuestion.mathVisual}
+            />
 
             <div className="mt-6 space-y-3" role="radiogroup" aria-label="Pilihan jawaban">
               {currentQuestion.options.map((optionText, idx) => {

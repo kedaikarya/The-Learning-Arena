@@ -490,6 +490,13 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['21 m²', '42 m²', '54 m²', '108 m²'],
     correctIndex: 2,
     explanation: 'Luas segitiga = 1/2 × 12 × 9 = 54 m².',
+    mathVisual: {
+      type: 'segitiga',
+      caption: 'Taman Segitiga Siku-Siku',
+      alas: '12 m',
+      tinggi: '9 m',
+      rightAngle: true,
+    },
   },
   {
     id: 'mat-4',
@@ -589,6 +596,14 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['40 km/jam', '50 km/jam', '60 km/jam', '80 km/jam'],
     correctIndex: 2,
     explanation: 'Kecepatan = Jarak / Waktu = 120 / 2 = 60 km/jam.',
+    mathVisual: {
+      type: 'rute_jarak',
+      caption: 'Jarak dan Waktu Tempuh Mobil',
+      originLabel: 'Awal',
+      destLabel: 'Tujuan',
+      distanceLabel: '120 km',
+      subLabel: 'Waktu tempuh: 2 jam',
+    },
   },
   {
     id: 'mat-15',
@@ -598,6 +613,12 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['15 liter/menit', '20 liter/menit', '30 liter/menit', '180 liter/menit'],
     correctIndex: 1,
     explanation: 'Debit = Volume / Waktu = 60 / 3 = 20 liter/menit.',
+    mathVisual: {
+      type: 'debit_tabung',
+      caption: 'Aliran Air Keran',
+      volumeLabel: '60 liter',
+      timeLabel: '3 menit',
+    },
   },
   {
     id: 'mat-16',
@@ -607,6 +628,14 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['1 km', '10 km', '25 km', '100 km'],
     correctIndex: 1,
     explanation: '4 × 250.000 cm = 1.000.000 cm = 10 km.',
+    mathVisual: {
+      type: 'rute_jarak',
+      caption: 'Jarak Pada Peta',
+      originLabel: 'Kota A',
+      destLabel: 'Kota B',
+      distanceLabel: '4 cm (pada peta)',
+      subLabel: 'Skala 1 : 250.000',
+    },
   },
   {
     id: 'mat-17',
@@ -616,6 +645,12 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['360 cm', '480 cm', '720 cm', '960 cm'],
     correctIndex: 2,
     explanation: 'Keliling = 2 × (240 + 120) = 2 × 360 = 720 cm.',
+    mathVisual: {
+      type: 'persegi_panjang',
+      caption: 'Papan Tulis Persegi Panjang',
+      panjang: '240 cm',
+      lebar: '120 cm',
+    },
   },
   {
     id: 'mat-18',
@@ -625,6 +660,11 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['160 cm²', '320 cm²', '400 cm²', '640 cm²'],
     correctIndex: 2,
     explanation: 'Sisi = 80 / 4 = 20 cm. Luas = 20 × 20 = 400 cm².',
+    mathVisual: {
+      type: 'persegi',
+      caption: 'Ubin Persegi (Keliling = 80 cm)',
+      sisi: '?',
+    },
   },
   {
     id: 'mat-19',
@@ -634,6 +674,12 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['23 cm²', '46 cm²', '60 cm²', '120 cm²'],
     correctIndex: 3,
     explanation: 'Luas jajar genjang = alas × tinggi = 15 × 8 = 120 cm².',
+    mathVisual: {
+      type: 'jajar_genjang',
+      caption: 'Bangun Datar Jajar Genjang',
+      alas: '15 cm',
+      tinggi: '8 cm',
+    },
   },
   {
     id: 'mat-20',
@@ -643,6 +689,12 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['24 cm²', '70 cm²', '140 cm²', '280 cm²'],
     correctIndex: 1,
     explanation: 'Luas = 1/2 × d1 × d2 = 1/2 × 14 × 10 = 70 cm².',
+    mathVisual: {
+      type: 'layang_layang',
+      caption: 'Bangun Datar Layang-Layang',
+      diagonal1: '14 cm',
+      diagonal2: '10 cm',
+    },
   },
   {
     id: 'mat-21',
@@ -652,6 +704,13 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['60°', '70°', '80°', '90°'],
     correctIndex: 1,
     explanation: 'Jumlah sudut segitiga adalah 180°. Sudut ketiga = 180° - (50° + 60°) = 70°.',
+    mathVisual: {
+      type: 'segitiga',
+      caption: 'Sudut pada Segitiga',
+      sudutA: '50°',
+      sudutB: '60°',
+      sudutC: '?',
+    },
   },
   {
     id: 'mat-22',
@@ -661,6 +720,12 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['45°', '60°', '90°', '180°'],
     correctIndex: 2,
     explanation: 'Pukul 03.00 membentuk sudut siku-siku tepat sebesar 90°.',
+    mathVisual: {
+      type: 'jam',
+      caption: 'Jarum Jam Pukul 03.00',
+      hour: 3,
+      minute: 0,
+    },
   },
   {
     id: 'mat-23',
@@ -670,6 +735,11 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['100 cm³', '300 cm³', '600 cm³', '1.000 cm³'],
     correctIndex: 3,
     explanation: 'Volume kubus = s × s × s = 10 × 10 × 10 = 1.000 cm³.',
+    mathVisual: {
+      type: 'kubus',
+      caption: 'Kotak Mainan Berbentuk Kubus',
+      sisi: '10 cm',
+    },
   },
   {
     id: 'mat-24',
@@ -679,6 +749,13 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['12.000 cm³', '30.000 cm³', '60.000 cm³', '120.000 cm³'],
     correctIndex: 2,
     explanation: 'Volume balok = 50 × 30 × 40 = 60.000 cm³.',
+    mathVisual: {
+      type: 'balok',
+      caption: 'Akuarium Berbentuk Balok',
+      panjang: '50 cm',
+      lebar: '30 cm',
+      tinggi: '40 cm',
+    },
   },
   {
     id: 'mat-25',
@@ -706,6 +783,14 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['60 menit', '75 menit', '90 menit', '105 menit'],
     correctIndex: 2,
     explanation: 'Dari 19.15 ke 20.45 adalah 1 jam 30 menit = 90 menit.',
+    mathVisual: {
+      type: 'jam',
+      caption: 'Waktu Belajar Rani (19.15 sampai 20.45)',
+      hour: 7,
+      minute: 15,
+      endHour: 8,
+      endMinute: 45,
+    },
   },
   {
     id: 'mat-28',
@@ -715,6 +800,17 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['80', '85', '88', '90'],
     correctIndex: 1,
     explanation: '(80 + 90 + 75 + 95) / 4 = 340 / 4 = 85.',
+    mathVisual: {
+      type: 'diagram_batang',
+      caption: 'Grafik Nilai Ulangan Dayu',
+      unit: 'Nilai',
+      bars: [
+        { label: 'Ulangan 1', value: 80 },
+        { label: 'Ulangan 2', value: 90 },
+        { label: 'Ulangan 3', value: 75 },
+        { label: 'Ulangan 4', value: 95 },
+      ],
+    },
   },
   {
     id: 'mat-29',
@@ -724,6 +820,17 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['34', '35', '36', '37'],
     correctIndex: 1,
     explanation: 'Ukuran 35 muncul paling banyak (3 kali), sehingga modusnya adalah 35.',
+    mathVisual: {
+      type: 'diagram_batang',
+      caption: 'Frekuensi Ukuran Sepatu Siswa',
+      unit: 'Siswa',
+      bars: [
+        { label: 'No. 34', value: 1 },
+        { label: 'No. 35', value: 3 },
+        { label: 'No. 36', value: 2 },
+        { label: 'No. 37', value: 1 },
+      ],
+    },
   },
   {
     id: 'mat-30',
@@ -760,6 +867,14 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['32 cm', '40 cm', '48 cm', '56 cm'],
     correctIndex: 1,
     explanation: 'Keliling = 10 + 14 + 8 + 8 = 40 cm.',
+    mathVisual: {
+      type: 'trapesium',
+      caption: 'Bangun Datar Trapesium',
+      alasAtas: '10 cm',
+      alasBawah: '14 cm',
+      sisiMiringKiri: '8 cm',
+      sisiMiringKanan: '8 cm',
+    },
   },
   {
     id: 'mat-34',
@@ -769,6 +884,13 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['52 cm²', '78 cm²', '96 cm²', '156 cm²'],
     correctIndex: 1,
     explanation: 'Luas = 1/2 × (10 + 16) × 6 = 1/2 × 26 × 6 = 78 cm².',
+    mathVisual: {
+      type: 'trapesium',
+      caption: 'Trapesium dengan Tinggi 6 cm',
+      alasAtas: '10 cm',
+      alasBawah: '16 cm',
+      tinggi: '6 cm',
+    },
   },
   {
     id: 'mat-35',
@@ -778,6 +900,11 @@ export const MATEMATIKA_QUESTIONS: Question[] = [
     options: ['15 cm³', '150 cm³', '1.500 cm³', '15.000 cm³'],
     correctIndex: 2,
     explanation: '1 liter = 1 dm³ = 1.000 cm³. Jadi 1,5 liter = 1.500 cm³.',
+    mathVisual: {
+      type: 'debit_tabung',
+      caption: 'Volume Air dalam Wadah',
+      volumeLabel: '1,5 liter',
+    },
   },
   {
     id: 'mat-36',

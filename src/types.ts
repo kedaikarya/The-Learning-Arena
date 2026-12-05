@@ -18,6 +18,63 @@ export interface SubjectInfo {
   kisiKisi: string[];
 }
 
+export type MathVisualType =
+  | 'persegi'
+  | 'persegi_panjang'
+  | 'segitiga'
+  | 'jajar_genjang'
+  | 'trapesium'
+  | 'layang_layang'
+  | 'belah_ketupat'
+  | 'kubus'
+  | 'balok'
+  | 'jaring_kubus'
+  | 'pecahan'
+  | 'jam'
+  | 'diagram_batang'
+  | 'rute_jarak'
+  | 'debit_tabung';
+
+export interface MathVisualBarItem {
+  label: string;
+  value: number;
+}
+
+export interface MathVisual {
+  type: MathVisualType;
+  caption?: string;
+  sisi?: string;
+  panjang?: string;
+  lebar?: string;
+  alas?: string;
+  alasAtas?: string;
+  alasBawah?: string;
+  sisiMiringKiri?: string;
+  sisiMiringKanan?: string;
+  tinggi?: string;
+  diagonal1?: string;
+  diagonal2?: string;
+  sudutA?: string;
+  sudutB?: string;
+  sudutC?: string;
+  rightAngle?: boolean;
+  numerator?: number;
+  denominator?: number;
+  fractionStyle?: 'lingkaran' | 'batang';
+  hour?: number;
+  minute?: number;
+  endHour?: number;
+  endMinute?: number;
+  bars?: MathVisualBarItem[];
+  unit?: string;
+  originLabel?: string;
+  destLabel?: string;
+  distanceLabel?: string;
+  subLabel?: string;
+  volumeLabel?: string;
+  timeLabel?: string;
+}
+
 export interface Question {
   id: string;
   subjectId: SubjectId;
@@ -26,6 +83,7 @@ export interface Question {
   options: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
   explanation: string;
+  mathVisual?: MathVisual;
 }
 
 export interface StudentIdentity {

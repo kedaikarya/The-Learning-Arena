@@ -22,6 +22,205 @@ const VALID_SUBJECT_IDS = new Set([
   'pjok',
 ]);
 
+const VALID_MATH_VISUAL_TYPES = new Set([
+  'persegi',
+  'persegi_panjang',
+  'segitiga',
+  'jajar_genjang',
+  'trapesium',
+  'layang_layang',
+  'belah_ketupat',
+  'kubus',
+  'balok',
+  'jaring_kubus',
+  'pecahan',
+  'jam',
+  'diagram_batang',
+  'rute_jarak',
+  'debit_tabung',
+]);
+
+function cleanShortText(val: unknown, maxLen = 44): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim().slice(0, maxLen);
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function parseCompactMathVisual(
+  visualTypeRaw: unknown,
+  visualCaptionRaw: unknown,
+  visualParamsRaw: unknown,
+  subjectId: string
+): Record<string, unknown> | undefined {
+  if (subjectId !== 'matematika') return undefined;
+
+  const type = typeof visualTypeRaw === 'string' ? visualTypeRaw.trim().toLowerCase() : '';
+  if (!type || type === 'none' || !VALID_MATH_VISUAL_TYPES.has(type)) {
+    return undefined;
+  }
+
+  const kv = new Map<string, string>();
+  if (typeof visualParamsRaw === 'string') {
+    for (const part of visualParamsRaw.split(';')) {
+      const eqIdx = part.indexOf('=');
+      if (eqIdx > 0) {
+        const key = part.slice(0, eqIdx).trim().toLowerCase();
+        const val = part.slice(eqIdx + 1).trim();
+        if (key && val) kv.set(key, val);
+      }
+    }
+  }
+
+  const pick = (...keys: string[]): string | undefined => {
+    for (const k of keys) {
+      const v = kv.get(k);
+      if (v) return cleanShortText(v, 44);
+    }
+    return undefined;
+  };
+
+  const pickNum = (...keys: string[]): number | undefined => {
+    const raw = pick(...keys);
+    if (!raw) return undefined;
+    const n = Number(raw.replace(',', '.'));
+    return Number.isFinite(n) ? n : undefined;
+  };
+
+  const visual: Record<string, unknown> = { type };
+  const caption = cleanShortText(visualCaptionRaw, 60);
+  if (caption) visual.caption = caption;
+
+  const setIf = (key: string, val: unknown) => {
+    if (val !== undefined) visual[key] = val;
+  };
+
+  switch (type) {
+    case 'persegi': {
+      setIf('sisi', pick('sisi', 's'));
+      return visual.sisi ? visual : undefined;
+    }
+    case 'persegi_panjang': {
+      setIf('panjang', pick('panjang', 'p'));
+      setIf('lebar', pick('lebar', 'l'));
+      return visual.panjang || visual.lebar ? visual : undefined;
+    }
+    case 'segitiga': {
+      setIf('alas', pick('alas', 'a'));
+      setIf('tinggi', pick('tinggi', 't'));
+      setIf('sisiMiringKiri', pick('sisi1', 'sisikiri'));
+      setIf('sisiMiringKanan', pick('sisi2', 'sisikanan', 'miring'));
+      setIf('sudutA', pick('suduta', 'angle1'));
+      setIf('sudutB', pick('sudutb', 'angle2'));
+      setIf('sudutC', pick('sudutc', 'angle3'));
+      const sikuRaw = pick('siku', 'rightangle');
+      if (sikuRaw && (sikuRaw.toLowerCase() === 'true' || sikuRaw === '1' || sikuRaw.toLowerCase() === 'ya')) {
+        visual.rightAngle = true;
+      }
+      return visual.alas || visual.tinggi || visual.sudutA || visual.sudutB ? visual : undefined;
+    }
+    case 'jajar_genjang': {
+      setIf('alas', pick('alas', 'a'));
+      setIf('tinggi', pick('tinggi', 't'));
+      setIf('sisiMiringKanan', pick('miring', 'sisi'));
+      return visual.alas || visual.tinggi ? visual : undefined;
+    }
+    case 'trapesium': {
+      setIf('alasAtas', pick('alasatas', 'atas', 'a'));
+      setIf('alasBawah', pick('alasbawah', 'bawah', 'b'));
+      setIf('tinggi', pick('tinggi', 't'));
+      setIf('sisiMiringKiri', pick('sisikiri', 'kiri'));
+      setIf('sisiMiringKanan', pick('sisikanan', 'kanan'));
+      return visual.alasAtas || visual.alasBawah || visual.tinggi ? visual : undefined;
+    }
+    case 'layang_layang':
+    case 'belah_ketupat': {
+      setIf('diagonal1', pick('d1', 'diagonal1'));
+      setIf('diagonal2', pick('d2', 'diagonal2'));
+      setIf('sisi', pick('sisi', 's'));
+      return visual.diagonal1 || visual.diagonal2 || visual.sisi ? visual : undefined;
+    }
+    case 'kubus': {
+      setIf('sisi', pick('sisi', 's', 'rusuk'));
+      return visual.sisi ? visual : undefined;
+    }
+    case 'balok': {
+      setIf('panjang', pick('panjang', 'p'));
+      setIf('lebar', pick('lebar', 'l'));
+      setIf('tinggi', pick('tinggi', 't'));
+      return visual.panjang || visual.lebar || visual.tinggi ? visual : undefined;
+    }
+    case 'jaring_kubus': {
+      return visual;
+    }
+    case 'pecahan': {
+      const den = pickNum('den', 'denominator', 'penyebut');
+      const num = pickNum('num', 'numerator', 'pembilang');
+      const style = pick('style', 'fractionstyle')?.toLowerCase();
+      if (den !== undefined && den >= 2 && den <= 16) {
+        const cleanDen = Math.round(den);
+        visual.denominator = cleanDen;
+        visual.numerator = Math.max(0, Math.min(cleanDen, Math.round(num ?? 1)));
+        visual.fractionStyle = style === 'batang' ? 'batang' : 'lingkaran';
+        return visual;
+      }
+      return undefined;
+    }
+    case 'jam': {
+      const h = pickNum('hour', 'jam', 'mulaijam');
+      const m = pickNum('minute', 'menit', 'mulaimenit');
+      if (h !== undefined) {
+        visual.hour = ((Math.round(h) - 1 + 12) % 12) + 1;
+        visual.minute = Math.max(0, Math.min(59, Math.round(m ?? 0)));
+        const h2 = pickNum('endhour', 'selesaijam');
+        const m2 = pickNum('endminute', 'selesaimenit');
+        if (h2 !== undefined) {
+          visual.endHour = ((Math.round(h2) - 1 + 12) % 12) + 1;
+          visual.endMinute = Math.max(0, Math.min(59, Math.round(m2 ?? 0)));
+        }
+        return visual;
+      }
+      return undefined;
+    }
+    case 'diagram_batang': {
+      setIf('unit', pick('unit', 'satuan'));
+      const barsRaw = kv.get('bars') || kv.get('data');
+      if (barsRaw) {
+        const parsedBars = barsRaw
+          .split(',')
+          .map((entry) => {
+            const colon = entry.lastIndexOf(':');
+            if (colon <= 0) return null;
+            const label = entry.slice(0, colon).trim().slice(0, 16);
+            const value = Number(entry.slice(colon + 1).trim().replace(',', '.'));
+            if (!label || !Number.isFinite(value) || value < 0) return null;
+            return { label, value };
+          })
+          .filter((b): b is { label: string; value: number } => b !== null)
+          .slice(0, 7);
+        if (parsedBars.length >= 2) {
+          visual.bars = parsedBars;
+          return visual;
+        }
+      }
+      return undefined;
+    }
+    case 'rute_jarak': {
+      setIf('originLabel', pick('asal', 'origin', 'dari'));
+      setIf('destLabel', pick('tujuan', 'dest', 'ke'));
+      setIf('distanceLabel', pick('jarak', 'distance'));
+      setIf('subLabel', pick('info', 'sub', 'skala', 'waktu'));
+      return visual.distanceLabel || visual.subLabel ? visual : undefined;
+    }
+    case 'debit_tabung': {
+      setIf('volumeLabel', pick('volume', 'vol'));
+      setIf('timeLabel', pick('waktu', 'time'));
+      return visual.volumeLabel || visual.timeLabel ? visual : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
 function cleanOptionText(raw: string): string {
   return raw
     .trim()
@@ -68,6 +267,117 @@ function sendJson(res: ServerResponse, status: number, payload: unknown) {
   res.end(JSON.stringify(payload));
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getErrorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}
+
+function isTransientGeminiError(error: unknown): boolean {
+  const text = getErrorText(error).toLowerCase();
+  return (
+    text.includes('503') ||
+    text.includes('502') ||
+    text.includes('504') ||
+    text.includes('429') ||
+    text.includes('unavailable') ||
+    text.includes('high demand') ||
+    text.includes('resource_exhausted') ||
+    text.includes('overloaded') ||
+    text.includes('econnreset') ||
+    text.includes('etimedout') ||
+    text.includes('timeout') ||
+    text.includes('aborted') ||
+    text.includes('fetch failed')
+  );
+}
+
+function formatFriendlyGeminiError(error: unknown): { status: number; message: string } {
+  const lower = getErrorText(error).toLowerCase();
+  if (
+    lower.includes('503') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('timeout') ||
+    lower.includes('aborted')
+  ) {
+    return {
+      status: 503,
+      message:
+        'Server AI pembuat soal sedang mengalami lonjakan trafik sementara. Silakan klik "Coba Generate Ulang" dalam beberapa detik atau gunakan Bank Soal Bawaan.',
+    };
+  }
+  if (lower.includes('429') || lower.includes('resource_exhausted')) {
+    return {
+      status: 429,
+      message:
+        'Batas permintaan AI sedang penuh sementara. Tunggu sebentar lalu klik "Coba Generate Ulang" atau gunakan Bank Soal Bawaan.',
+    };
+  }
+  if (
+    lower.includes('api_key_invalid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('403') ||
+    lower.includes('gemini_api_key')
+  ) {
+    return {
+      status: 500,
+      message:
+        'Kunci API Gemini pada server belum valid atau belum tersedia. Periksa Environment Variable / Settings > Secrets atau gunakan Bank Soal Bawaan.',
+    };
+  }
+  return {
+    status: 500,
+    message: 'Gagal menyusun soal baru dari kisi-kisi. Silakan coba ulang atau gunakan Bank Soal Bawaan.',
+  };
+}
+
+function parseModelJsonArray(rawText: string): Array<{
+  subjectId?: string;
+  topic?: string;
+  prompt?: string;
+  options?: string[];
+  correctIndex?: number;
+  explanation?: string;
+  visualType?: string;
+  visualCaption?: string;
+  visualParams?: string;
+}> {
+  let cleaned = rawText.trim();
+  if (cleaned.startsWith('```')) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  }
+  const firstBracket = cleaned.indexOf('[');
+  const lastBracket = cleaned.lastIndexOf(']');
+  if (firstBracket > 0 && lastBracket > firstBracket) {
+    cleaned = cleaned.slice(firstBracket, lastBracket + 1);
+  }
+  const parsed = JSON.parse(cleaned);
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error('Model tidak mengembalikan daftar soal.');
+  }
+  return parsed;
+}
+
+const MODEL_ATTEMPTS: Array<{
+  model: string;
+  thinkingLevel: ThinkingLevel;
+  delayMs: number;
+  timeoutMs: number;
+}> = [
+  { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayMs: 0, timeoutMs: 14000 },
+  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 400, timeoutMs: 14000 },
+  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 900, timeoutMs: 16000 },
+];
+
 async function generateBatch(
   ai: GoogleGenAI,
   specs: SubjectGenerationSpec[],
@@ -91,48 +401,93 @@ async function generateBatch(
           .join('\n')}\n`
       : '';
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: `Buat tepat ${totalCount} soal pilihan ganda (4 opsi) untuk Kelas 5 SD (Simulasi Sumatif Akhir Semester).
-${note}
-Setiap soal harus mengacu langsung pada indikator kisi-kisi berikut dan tersebar merata:
-${subjectBriefs}
-${avoidBlock}`,
-    config: {
-      systemInstruction:
-        'Kamu adalah guru ahli penyusun soal Sumatif Akhir Semester Kelas 5 SD. Keluarkan hanya JSON array yang valid sesuai schema.',
-      responseMimeType: 'application/json',
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      seed,
-      responseSchema: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            subjectId: { type: Type.STRING },
-            topic: { type: Type.STRING },
-            prompt: { type: Type.STRING },
-            options: { type: Type.ARRAY, items: { type: Type.STRING } },
-            correctIndex: { type: Type.INTEGER },
-            explanation: { type: Type.STRING },
-          },
-          required: ['subjectId', 'topic', 'prompt', 'options', 'correctIndex', 'explanation'],
-        },
-      },
-    },
-  });
+  const includesMath = specs.some((s) => s.subjectId === 'matematika');
 
-  const parsed = JSON.parse((response.text ?? '[]').trim()) as Array<{
+  const mathInstruction = includesMath
+    ? `\nKHUSUS UNTUK MATA PELAJARAN "matematika" SAJA (mapel selain matematika wajib visualType="none", visualCaption="", visualParams=""):
+- Untuk soal matematika bangun datar, bangun ruang, pecahan, jam/sudut, diagram batang/data, jarak/skala/kecepatan, atau volume/debit WAJIB isi 3 field string: "visualType", "visualCaption", "visualParams" agar gambar 100% sesuai soal (jangan bocorkan nilai jawaban).
+- Format visualParams (key=value dipisah ";"):
+  persegi: sisi=12 cm | persegi_panjang: panjang=15 cm; lebar=8 cm | segitiga: alas=12 cm; tinggi=8 cm; siku=true (atau sudutA=50°; sudutB=60°; sudutC=?) | jajar_genjang: alas=15 cm; tinggi=8 cm | trapesium: alasAtas=10 cm; alasBawah=16 cm; tinggi=6 cm | layang_layang/belah_ketupat: d1=14 cm; d2=10 cm | kubus: sisi=10 cm | balok: panjang=20 cm; lebar=10 cm; tinggi=8 cm | jaring_kubus: "" | pecahan: num=3; den=8; style=lingkaran | jam: hour=3; minute=0 | diagram_batang: unit=Siswa; bars=Nilai 70:4, Nilai 80:9, Nilai 90:5 | rute_jarak: asal=Kota A; tujuan=Kota B; jarak=4 cm; info=Skala 1:250.000 | debit_tabung: volume=60 liter; waktu=3 menit
+- Jika soal hitungan murni tanpa visual relevan, isi visualType="none" dan jangan menulis "Perhatikan gambar" pada prompt.`
+    : '';
+
+  const itemProperties: Record<string, unknown> = {
+    subjectId: { type: Type.STRING },
+    topic: { type: Type.STRING },
+    prompt: { type: Type.STRING },
+    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+    correctIndex: { type: Type.INTEGER },
+    explanation: { type: Type.STRING },
+  };
+
+  const requiredFields = ['subjectId', 'topic', 'prompt', 'options', 'correctIndex', 'explanation'];
+
+  if (includesMath) {
+    itemProperties.visualType = { type: Type.STRING };
+    itemProperties.visualCaption = { type: Type.STRING };
+    itemProperties.visualParams = { type: Type.STRING };
+    requiredFields.push('visualType', 'visualCaption', 'visualParams');
+  }
+
+  let lastError: unknown;
+  let parsed: Array<{
     subjectId?: string;
     topic?: string;
     prompt?: string;
     options?: string[];
     correctIndex?: number;
     explanation?: string;
-  }>;
+    visualType?: string;
+    visualCaption?: string;
+    visualParams?: string;
+  }> | null = null;
 
-  if (!Array.isArray(parsed) || parsed.length === 0) {
-    throw new Error('Model tidak mengembalikan daftar soal.');
+  for (let attemptIdx = 0; attemptIdx < MODEL_ATTEMPTS.length; attemptIdx++) {
+    const attempt = MODEL_ATTEMPTS[attemptIdx];
+    if (attempt.delayMs > 0) {
+      await sleep(attempt.delayMs + Math.floor(Math.random() * 250));
+    }
+    try {
+      const response = await ai.models.generateContent({
+        model: attempt.model,
+        contents: `Buat tepat ${totalCount} soal pilihan ganda (4 opsi) untuk Kelas 5 SD (Simulasi Sumatif Akhir Semester).
+${note}
+Setiap soal harus mengacu langsung pada indikator kisi-kisi berikut dan tersebar merata:
+${subjectBriefs}
+${mathInstruction}
+${avoidBlock}`,
+        config: {
+          systemInstruction:
+            'Kamu adalah guru ahli penyusun soal Sumatif Akhir Semester Kelas 5 SD. Keluarkan hanya JSON array yang valid sesuai schema.',
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: attempt.thinkingLevel },
+          seed: seed + attemptIdx * 17,
+          abortSignal: AbortSignal.timeout(attempt.timeoutMs),
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: itemProperties,
+              required: requiredFields,
+            },
+          },
+        },
+      });
+      parsed = parseModelJsonArray(response.text ?? '[]');
+      break;
+    } catch (err) {
+      lastError = err;
+      const isJsonIssue = err instanceof SyntaxError;
+      if (!isTransientGeminiError(err) && !isJsonIssue) {
+        throw err;
+      }
+    }
+  }
+
+  if (!parsed) {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Gagal menghasilkan soal dari layanan AI.');
   }
 
   const allowedIds = new Set(specs.map((s) => s.subjectId));
@@ -148,6 +503,12 @@ ${avoidBlock}`,
         Array.isArray(item.options) ? item.options : [],
         typeof item.correctIndex === 'number' ? Math.round(item.correctIndex) : 0
       );
+      const mathVisual = parseCompactMathVisual(
+        item.visualType,
+        item.visualCaption,
+        item.visualParams,
+        subId
+      );
       return {
         id: `gen-${subId}-${nonce}-${idx}`,
         subjectId: subId,
@@ -158,6 +519,7 @@ ${avoidBlock}`,
         explanation: String(
           item.explanation || 'Pelajari kembali indikator kisi-kisi terkait materi ini.'
         ).trim(),
+        ...(mathVisual ? { mathVisual } : {}),
       };
     });
 }
@@ -232,32 +594,58 @@ export default async function handler(
     });
 
     let questions;
-    if (specs.length === 1 && specs[0].questionCount > 20) {
+    if (specs.length === 1 && specs[0].questionCount > 12) {
       const spec = specs[0];
-      const half1 = Math.ceil(spec.questionCount / 2);
-      const half2 = spec.questionCount - half1;
-      const midInd = Math.max(1, Math.ceil(spec.kisiKisi.length / 2));
-      const ind1 = spec.kisiKisi.slice(0, midInd);
-      const ind2 = spec.kisiKisi.slice(midInd).length > 0 ? spec.kisiKisi.slice(midInd) : spec.kisiKisi;
-      const [b1, b2] = await Promise.all([
-        generateBatch(ai, [{ ...spec, kisiKisi: ind1, questionCount: half1 }], excludePrompts, seed, 'Bagian 1'),
-        generateBatch(ai, [{ ...spec, kisiKisi: ind2, questionCount: half2 }], excludePrompts, seed + 7919, 'Bagian 2'),
-      ]);
-      questions = [...b1.slice(0, half1), ...b2.slice(0, half2)];
-    } else if (specs.length > 5) {
-      const mid = Math.ceil(specs.length / 2);
-      const [b1, b2] = await Promise.all([
-        generateBatch(ai, specs.slice(0, mid), excludePrompts, seed, 'Kelompok A'),
-        generateBatch(ai, specs.slice(mid), excludePrompts, seed + 3571, 'Kelompok B'),
-      ]);
-      questions = [...b1, ...b2];
+      const batchCount = spec.questionCount > 24 ? 4 : 2;
+      const baseCount = Math.floor(spec.questionCount / batchCount);
+      let remainder = spec.questionCount % batchCount;
+
+      const batches = Array.from({ length: batchCount }, (_, i) => {
+        const count = baseCount + (remainder-- > 0 ? 1 : 0);
+        const indicators = spec.kisiKisi.filter((_, idx) => idx % batchCount === i);
+        return {
+          count,
+          indicators: indicators.length > 0 ? indicators : spec.kisiKisi,
+          seed: seed + i * 3571,
+          note: `Bagian ${i + 1} dari ${batchCount}`,
+          staggerMs: i * 140,
+        };
+      });
+
+      const results = await Promise.all(
+        batches.map(async (b) => {
+          if (b.staggerMs > 0) await sleep(b.staggerMs);
+          const items = await generateBatch(
+            ai,
+            [{ ...spec, kisiKisi: b.indicators, questionCount: b.count }],
+            excludePrompts,
+            b.seed,
+            b.note
+          );
+          return items.slice(0, b.count);
+        })
+      );
+      questions = results.flat();
+    } else if (specs.length > 4) {
+      const chunkSize = Math.ceil(specs.length / 3);
+      const groups: SubjectGenerationSpec[][] = [];
+      for (let i = 0; i < specs.length; i += chunkSize) {
+        groups.push(specs.slice(i, i + chunkSize));
+      }
+      const results = await Promise.all(
+        groups.map(async (group, i) => {
+          if (i > 0) await sleep(i * 140);
+          return generateBatch(ai, group, excludePrompts, seed + i * 3571, `Kelompok ${i + 1}`);
+        })
+      );
+      questions = results.flat();
     } else {
       questions = await generateBatch(ai, specs, excludePrompts, seed, '');
     }
 
     return sendJson(res, 200, { questions });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Gagal membuat soal dari kisi-kisi.';
-    return sendJson(res, 500, { error: message });
+    const friendly = formatFriendlyGeminiError(error);
+    return sendJson(res, friendly.status, { error: friendly.message });
   }
 }
