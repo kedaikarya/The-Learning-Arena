@@ -37,6 +37,22 @@ function buildSpecsFromConfig(
   }));
 }
 
+export class QuestionGenerationError extends Error {
+  status?: number;
+  retryAfterSeconds?: number;
+
+  constructor(message: string, status?: number, retryAfterSeconds?: number) {
+    super(message);
+    this.name = 'QuestionGenerationError';
+    this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+function sleepClient(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 async function requestQuestionBatch(
   mode: QuizConfig['mode'],
   specs: SubjectGenerationSpec[],
@@ -44,7 +60,7 @@ async function requestQuestionBatch(
   seedOffset = 0
 ): Promise<Question[]> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 55_000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 58_000);
 
   let response: Response;
   try {
@@ -61,11 +77,12 @@ async function requestQuestionBatch(
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error(
-        'Permintaan generate soal melebihi batas waktu. Silakan coba lagi atau gunakan Bank Soal Bawaan.'
+      throw new QuestionGenerationError(
+        'Permintaan generate soal melebihi batas waktu. Silakan coba lagi atau gunakan Bank Soal Bawaan.',
+        504
       );
     }
-    throw new Error(
+    throw new QuestionGenerationError(
       'Koneksi ke server terputus saat membuat soal. Periksa jaringan lalu coba lagi.'
     );
   } finally {
@@ -73,10 +90,14 @@ async function requestQuestionBatch(
   }
 
   const rawText = await response.text().catch(() => '');
-  let data: { questions?: Question[]; error?: string } = {};
+  let data: { questions?: Question[]; error?: string; retryAfterSeconds?: number } = {};
   if (rawText) {
     try {
-      data = JSON.parse(rawText) as { questions?: Question[]; error?: string };
+      data = JSON.parse(rawText) as {
+        questions?: Question[];
+        error?: string;
+        retryAfterSeconds?: number;
+      };
     } catch {
       // Non-JSON response (e.g. HTML proxy/timeout page)
     }
@@ -84,21 +105,46 @@ async function requestQuestionBatch(
 
   if (!response.ok) {
     if (response.status === 504 || response.status === 502) {
-      throw new Error(
+      throw new QuestionGenerationError(
         data.error ||
-          'Server membutuhkan waktu terlalu lama untuk merespons. Silakan klik Coba Generate Ulang atau gunakan Bank Soal Bawaan.'
+          'Server membutuhkan waktu terlalu lama untuk merespons. Silakan klik Coba Generate Ulang atau gunakan Bank Soal Bawaan.',
+        response.status
       );
     }
-    throw new Error(
-      data.error || `Gagal menyusun soal sesuai kisi-kisi (status ${response.status}).`
+    throw new QuestionGenerationError(
+      data.error || `Gagal menyusun soal sesuai kisi-kisi (status ${response.status}).`,
+      response.status,
+      typeof data.retryAfterSeconds === 'number' ? data.retryAfterSeconds : undefined
     );
   }
 
   if (!Array.isArray(data.questions) || data.questions.length === 0) {
-    throw new Error('Server tidak mengembalikan soal yang valid.');
+    throw new QuestionGenerationError('Server tidak mengembalikan soal yang valid.');
   }
 
   return data.questions;
+}
+
+async function requestWithShortCooldownRetry(
+  mode: QuizConfig['mode'],
+  specs: SubjectGenerationSpec[],
+  excludePrompts: string[],
+  seedOffset: number
+): Promise<Question[]> {
+  try {
+    return await requestQuestionBatch(mode, specs, excludePrompts, seedOffset);
+  } catch (err) {
+    if (
+      err instanceof QuestionGenerationError &&
+      err.status === 429 &&
+      err.retryAfterSeconds !== undefined &&
+      err.retryAfterSeconds <= 10
+    ) {
+      await sleepClient((err.retryAfterSeconds + 1) * 1000);
+      return requestQuestionBatch(mode, specs, excludePrompts, seedOffset + 101);
+    }
+    throw err;
+  }
 }
 
 export async function generateQuestionsByKisiKisi(
@@ -108,22 +154,28 @@ export async function generateQuestionsByKisiKisi(
 ): Promise<Question[]> {
   const specs = buildSpecsFromConfig(config, subjects);
 
-  // For 40-question single-subject practice, run 2 fast 20-question requests sequentially
-  // so each serverless invocation completes comfortably within Vercel/proxy timeout limits.
+  // For 40-question single-subject practice, run 2 sequential 20-question requests
+  // with gentle pacing and prioritize excluding firstHalf prompts on the second half.
   if (config.mode === 'per_mapel' && specs.length === 1 && specs[0].questionCount > 20) {
     const spec = specs[0];
     const half1 = Math.ceil(spec.questionCount / 2);
     const half2 = spec.questionCount - half1;
 
-    const firstHalf = await requestQuestionBatch(
+    const firstHalf = await requestWithShortCooldownRetry(
       config.mode,
       [{ ...spec, questionCount: half1 }],
       excludePrompts,
       0
     );
 
-    const nextExclude = [...excludePrompts, ...firstHalf.map((q) => q.prompt)].slice(0, 40);
-    const secondHalf = await requestQuestionBatch(
+    await sleepClient(800);
+
+    const nextExclude = [
+      ...firstHalf.map((q) => q.prompt),
+      ...excludePrompts,
+    ].slice(0, 40);
+
+    const secondHalf = await requestWithShortCooldownRetry(
       config.mode,
       [{ ...spec, questionCount: half2 }],
       nextExclude,
@@ -133,7 +185,7 @@ export async function generateQuestionsByKisiKisi(
     return [...firstHalf.slice(0, half1), ...secondHalf.slice(0, half2)];
   }
 
-  return requestQuestionBatch(config.mode, specs, excludePrompts, 0);
+  return requestWithShortCooldownRetry(config.mode, specs, excludePrompts, 0);
 }
 
 function tokenizeKisiKisi(subject: SubjectInfo): string[] {

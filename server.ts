@@ -311,6 +311,26 @@ function getErrorText(error: unknown): string {
   }
 }
 
+const modelCooldownUntil = new Map<string, number>();
+
+function extractRetryAfterSeconds(error: unknown): number | undefined {
+  const text = getErrorText(error);
+  const retryInMatch = text.match(/retry\s+in\s+(\d+(?:\.\d+)?)s/i);
+  if (retryInMatch) {
+    return Math.max(1, Math.ceil(Number(retryInMatch[1])));
+  }
+  const retryDelayMatch = text.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
+  if (retryDelayMatch) {
+    return Math.max(1, Math.ceil(Number(retryDelayMatch[1])));
+  }
+  return undefined;
+}
+
+function isRateLimitError(error: unknown): boolean {
+  const lower = getErrorText(error).toLowerCase();
+  return lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota exceeded');
+}
+
 function isTransientGeminiError(error: unknown): boolean {
   const text = getErrorText(error).toLowerCase();
   return (
@@ -321,6 +341,7 @@ function isTransientGeminiError(error: unknown): boolean {
     text.includes('unavailable') ||
     text.includes('high demand') ||
     text.includes('resource_exhausted') ||
+    text.includes('quota exceeded') ||
     text.includes('overloaded') ||
     text.includes('econnreset') ||
     text.includes('etimedout') ||
@@ -330,8 +351,24 @@ function isTransientGeminiError(error: unknown): boolean {
   );
 }
 
-function formatFriendlyGeminiError(error: unknown): { status: number; message: string } {
+function formatFriendlyGeminiError(error: unknown): {
+  status: number;
+  message: string;
+  retryAfterSeconds?: number;
+} {
   const lower = getErrorText(error).toLowerCase();
+  const retryAfterSeconds = extractRetryAfterSeconds(error);
+
+  if (isRateLimitError(error)) {
+    const waitHint = retryAfterSeconds
+      ? ` Silakan tunggu sekitar ${retryAfterSeconds} detik lalu klik "Coba Generate Ulang", atau langsung gunakan Bank Soal Bawaan.`
+      : ' Tunggu sekitar 20-30 detik lalu klik "Coba Generate Ulang", atau langsung gunakan Bank Soal Bawaan.';
+    return {
+      status: 429,
+      retryAfterSeconds,
+      message: `Batas permintaan AI per menit sedang penuh sementara.${waitHint}`,
+    };
+  }
   if (
     lower.includes('503') ||
     lower.includes('unavailable') ||
@@ -343,13 +380,6 @@ function formatFriendlyGeminiError(error: unknown): { status: number; message: s
       status: 503,
       message:
         'Server AI pembuat soal sedang mengalami lonjakan trafik sementara. Silakan klik "Coba Generate Ulang" dalam beberapa detik atau gunakan Bank Soal Bawaan.',
-    };
-  }
-  if (lower.includes('429') || lower.includes('resource_exhausted')) {
-    return {
-      status: 429,
-      message:
-        'Batas permintaan AI sedang penuh sementara. Tunggu sebentar lalu klik "Coba Generate Ulang" atau gunakan Bank Soal Bawaan.',
     };
   }
   if (
@@ -403,9 +433,8 @@ const MODEL_ATTEMPTS: Array<{
   delayMs: number;
   timeoutMs: number;
 }> = [
-  { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayMs: 0, timeoutMs: 14000 },
-  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 400, timeoutMs: 14000 },
-  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 900, timeoutMs: 16000 },
+  { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayMs: 0, timeoutMs: 26000 },
+  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 600, timeoutMs: 24000 },
 ];
 
 function getGeminiClient(): GoogleGenAI {
@@ -485,8 +514,8 @@ async function generateBatchFromGemini(
   const avoidBlock =
     excludePrompts.length > 0
       ? `\nHINDARI membuat soal yang sama atau mirip dengan daftar pertanyaan berikut:\n${excludePrompts
-          .slice(0, 30)
-          .map((p, i) => `${i + 1}. ${p}`)
+          .slice(0, 40)
+          .map((p, i) => `${i + 1}. ${p.slice(0, 110)}`)
           .join('\n')}\n`
       : '';
 
@@ -600,11 +629,26 @@ Kembalikan JSON array berisi tepat ${totalCount} objek soal.`;
     visualParams?: string;
   }> | null = null;
 
-  for (let attemptIdx = 0; attemptIdx < MODEL_ATTEMPTS.length; attemptIdx++) {
-    const attempt = MODEL_ATTEMPTS[attemptIdx];
-    if (attempt.delayMs > 0) {
+  const now = Date.now();
+  const orderedAttempts = [
+    ...MODEL_ATTEMPTS.filter((a) => (modelCooldownUntil.get(a.model) ?? 0) <= now),
+    ...MODEL_ATTEMPTS.filter((a) => (modelCooldownUntil.get(a.model) ?? 0) > now),
+  ];
+
+  for (let attemptIdx = 0; attemptIdx < orderedAttempts.length; attemptIdx++) {
+    const attempt = orderedAttempts[attemptIdx];
+    const cooldownEnds = modelCooldownUntil.get(attempt.model) ?? 0;
+    const remainingCooldown = cooldownEnds - Date.now();
+
+    if (remainingCooldown > 8000 && orderedAttempts.some((a) => (modelCooldownUntil.get(a.model) ?? 0) <= Date.now())) {
+      continue;
+    }
+    if (remainingCooldown > 0 && remainingCooldown <= 8000) {
+      await sleep(remainingCooldown + 250);
+    } else if (attemptIdx > 0 && attempt.delayMs > 0) {
       await sleep(attempt.delayMs + Math.floor(Math.random() * 250));
     }
+
     try {
       const response = await ai.models.generateContent({
         model: attempt.model,
@@ -627,9 +671,14 @@ Kembalikan JSON array berisi tepat ${totalCount} objek soal.`;
         },
       });
       parsed = parseModelJsonArray(response.text ?? '[]');
+      modelCooldownUntil.delete(attempt.model);
       break;
     } catch (err) {
       lastError = err;
+      if (isRateLimitError(err)) {
+        const retrySecs = extractRetryAfterSeconds(err) ?? 20;
+        modelCooldownUntil.set(attempt.model, Date.now() + retrySecs * 1000);
+      }
       const isJsonIssue = err instanceof SyntaxError;
       if (!isTransientGeminiError(err) && !isJsonIssue) {
         throw err;
@@ -686,68 +735,63 @@ async function generateQuizQuestionsWithGemini(
   baseSeed: number
 ): Promise<GeneratedQuestionItem[]> {
   const ai = getGeminiClient();
+  const totalCount = specs.reduce((acc, s) => acc + s.questionCount, 0);
 
-  // Single subject with >12 questions (e.g. 40 questions): split into 4 fast parallel batches of ~10
-  if (specs.length === 1 && specs[0].questionCount > 12) {
+  // Single subject >20 questions (fallback if called directly with 21-40): split sequentially into 2 batches
+  if (specs.length === 1 && specs[0].questionCount > 20) {
     const spec = specs[0];
-    const batchCount = spec.questionCount > 24 ? 4 : 2;
-    const baseCount = Math.floor(spec.questionCount / batchCount);
-    let remainder = spec.questionCount % batchCount;
+    const half1 = Math.ceil(spec.questionCount / 2);
+    const half2 = spec.questionCount - half1;
 
-    const batches = Array.from({ length: batchCount }, (_, i) => {
-      const count = baseCount + (remainder-- > 0 ? 1 : 0);
-      const indicators = spec.kisiKisi.filter((_, idx) => idx % batchCount === i);
-      return {
-        count,
-        indicators: indicators.length > 0 ? indicators : spec.kisiKisi,
-        seed: baseSeed + i * 3571,
-        note: `Bagian ${i + 1} dari ${batchCount}: Buat soal bervariasi fokus pada indikator kisi-kisi ini.`,
-        staggerMs: i * 140,
-      };
-    });
-
-    const results = await Promise.all(
-      batches.map(async (b) => {
-        if (b.staggerMs > 0) await sleep(b.staggerMs);
-        const items = await generateBatchFromGemini(
-          ai,
-          [{ ...spec, kisiKisi: b.indicators, questionCount: b.count }],
-          excludePrompts,
-          b.seed,
-          b.note
-        );
-        return items.slice(0, b.count);
-      })
+    const firstItems = await generateBatchFromGemini(
+      ai,
+      [{ ...spec, questionCount: half1 }],
+      excludePrompts,
+      baseSeed,
+      `Bagian 1 dari 2: Buat ${half1} soal bervariasi fokus pada indikator kisi-kisi.`
+    );
+    await sleep(600);
+    const combinedExclude = [
+      ...firstItems.map((q) => q.prompt),
+      ...excludePrompts,
+    ].slice(0, 40);
+    const secondItems = await generateBatchFromGemini(
+      ai,
+      [{ ...spec, questionCount: half2 }],
+      combinedExclude,
+      baseSeed + 3571,
+      `Bagian 2 dari 2: Buat ${half2} soal berbeda dari bagian sebelumnya.`
     );
 
-    return results.flat();
+    return [...firstItems.slice(0, half1), ...secondItems.slice(0, half2)];
   }
 
-  // Multi-subject (>4 subjects): split into 3 balanced batches (~3-4 subjects each) for speed and reliability
-  if (specs.length > 4) {
-    const groupCount = 3;
-    const chunkSize = Math.ceil(specs.length / groupCount);
-    const groups: SubjectGenerationSpec[][] = [];
-    for (let i = 0; i < specs.length; i += chunkSize) {
-      groups.push(specs.slice(i, i + chunkSize));
-    }
+  // Multi-subject simulation (>22 questions, e.g. simulasi_30): split sequentially into 2 batches to conserve RPM quota
+  if (specs.length > 4 && totalCount > 22) {
+    const mid = Math.ceil(specs.length / 2);
+    const group1 = specs.slice(0, mid);
+    const group2 = specs.slice(mid);
 
-    const results = await Promise.all(
-      groups.map(async (group, i) => {
-        if (i > 0) await sleep(i * 140);
-        return generateBatchFromGemini(
-          ai,
-          group,
-          excludePrompts,
-          baseSeed + i * 3571,
-          `Paket Simulasi Kelompok Mapel ${i + 1}.`
-        );
-      })
+    const part1 = await generateBatchFromGemini(
+      ai,
+      group1,
+      excludePrompts,
+      baseSeed,
+      'Paket Simulasi Kelompok Mapel 1.'
+    );
+    await sleep(600);
+    const part2 = await generateBatchFromGemini(
+      ai,
+      group2,
+      excludePrompts,
+      baseSeed + 3571,
+      'Paket Simulasi Kelompok Mapel 2.'
     );
 
-    return results.flat();
+    return [...part1, ...part2];
   }
 
+  // Up to 20-22 questions (including simulasi_20 and half of per_mapel): single Gemini call
   return generateBatchFromGemini(ai, specs, excludePrompts, baseSeed, '');
 }
 
@@ -831,7 +875,10 @@ async function startServer() {
     } catch (error) {
       const friendly = formatFriendlyGeminiError(error);
       console.error('Question generation error:', error);
-      return res.status(friendly.status).json({ error: friendly.message });
+      return res.status(friendly.status).json({
+        error: friendly.message,
+        ...(friendly.retryAfterSeconds ? { retryAfterSeconds: friendly.retryAfterSeconds } : {}),
+      });
     }
   });
 

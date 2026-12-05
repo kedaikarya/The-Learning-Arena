@@ -281,6 +281,26 @@ function getErrorText(error: unknown): string {
   }
 }
 
+const modelCooldownUntil = new Map<string, number>();
+
+function extractRetryAfterSeconds(error: unknown): number | undefined {
+  const text = getErrorText(error);
+  const retryInMatch = text.match(/retry\s+in\s+(\d+(?:\.\d+)?)s/i);
+  if (retryInMatch) {
+    return Math.max(1, Math.ceil(Number(retryInMatch[1])));
+  }
+  const retryDelayMatch = text.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
+  if (retryDelayMatch) {
+    return Math.max(1, Math.ceil(Number(retryDelayMatch[1])));
+  }
+  return undefined;
+}
+
+function isRateLimitError(error: unknown): boolean {
+  const lower = getErrorText(error).toLowerCase();
+  return lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota exceeded');
+}
+
 function isTransientGeminiError(error: unknown): boolean {
   const text = getErrorText(error).toLowerCase();
   return (
@@ -291,6 +311,7 @@ function isTransientGeminiError(error: unknown): boolean {
     text.includes('unavailable') ||
     text.includes('high demand') ||
     text.includes('resource_exhausted') ||
+    text.includes('quota exceeded') ||
     text.includes('overloaded') ||
     text.includes('econnreset') ||
     text.includes('etimedout') ||
@@ -300,8 +321,24 @@ function isTransientGeminiError(error: unknown): boolean {
   );
 }
 
-function formatFriendlyGeminiError(error: unknown): { status: number; message: string } {
+function formatFriendlyGeminiError(error: unknown): {
+  status: number;
+  message: string;
+  retryAfterSeconds?: number;
+} {
   const lower = getErrorText(error).toLowerCase();
+  const retryAfterSeconds = extractRetryAfterSeconds(error);
+
+  if (isRateLimitError(error)) {
+    const waitHint = retryAfterSeconds
+      ? ` Silakan tunggu sekitar ${retryAfterSeconds} detik lalu klik "Coba Generate Ulang", atau langsung gunakan Bank Soal Bawaan.`
+      : ' Tunggu sekitar 20-30 detik lalu klik "Coba Generate Ulang", atau langsung gunakan Bank Soal Bawaan.';
+    return {
+      status: 429,
+      retryAfterSeconds,
+      message: `Batas permintaan AI per menit sedang penuh sementara.${waitHint}`,
+    };
+  }
   if (
     lower.includes('503') ||
     lower.includes('unavailable') ||
@@ -313,13 +350,6 @@ function formatFriendlyGeminiError(error: unknown): { status: number; message: s
       status: 503,
       message:
         'Server AI pembuat soal sedang mengalami lonjakan trafik sementara. Silakan klik "Coba Generate Ulang" dalam beberapa detik atau gunakan Bank Soal Bawaan.',
-    };
-  }
-  if (lower.includes('429') || lower.includes('resource_exhausted')) {
-    return {
-      status: 429,
-      message:
-        'Batas permintaan AI sedang penuh sementara. Tunggu sebentar lalu klik "Coba Generate Ulang" atau gunakan Bank Soal Bawaan.',
     };
   }
   if (
@@ -373,9 +403,8 @@ const MODEL_ATTEMPTS: Array<{
   delayMs: number;
   timeoutMs: number;
 }> = [
-  { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayMs: 0, timeoutMs: 14000 },
-  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 400, timeoutMs: 14000 },
-  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 900, timeoutMs: 16000 },
+  { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayMs: 0, timeoutMs: 26000 },
+  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 600, timeoutMs: 24000 },
 ];
 
 async function generateBatch(
@@ -396,8 +425,8 @@ async function generateBatch(
   const avoidBlock =
     excludePrompts.length > 0
       ? `\nHINDARI membuat soal yang sama atau mirip dengan:\n${excludePrompts
-          .slice(0, 30)
-          .map((p, i) => `${i + 1}. ${p}`)
+          .slice(0, 40)
+          .map((p, i) => `${i + 1}. ${p.slice(0, 110)}`)
           .join('\n')}\n`
       : '';
 
@@ -442,11 +471,26 @@ async function generateBatch(
     visualParams?: string;
   }> | null = null;
 
-  for (let attemptIdx = 0; attemptIdx < MODEL_ATTEMPTS.length; attemptIdx++) {
-    const attempt = MODEL_ATTEMPTS[attemptIdx];
-    if (attempt.delayMs > 0) {
+  const now = Date.now();
+  const orderedAttempts = [
+    ...MODEL_ATTEMPTS.filter((a) => (modelCooldownUntil.get(a.model) ?? 0) <= now),
+    ...MODEL_ATTEMPTS.filter((a) => (modelCooldownUntil.get(a.model) ?? 0) > now),
+  ];
+
+  for (let attemptIdx = 0; attemptIdx < orderedAttempts.length; attemptIdx++) {
+    const attempt = orderedAttempts[attemptIdx];
+    const cooldownEnds = modelCooldownUntil.get(attempt.model) ?? 0;
+    const remainingCooldown = cooldownEnds - Date.now();
+
+    if (remainingCooldown > 8000 && orderedAttempts.some((a) => (modelCooldownUntil.get(a.model) ?? 0) <= Date.now())) {
+      continue;
+    }
+    if (remainingCooldown > 0 && remainingCooldown <= 8000) {
+      await sleep(remainingCooldown + 250);
+    } else if (attemptIdx > 0 && attempt.delayMs > 0) {
       await sleep(attempt.delayMs + Math.floor(Math.random() * 250));
     }
+
     try {
       const response = await ai.models.generateContent({
         model: attempt.model,
@@ -474,9 +518,14 @@ ${avoidBlock}`,
         },
       });
       parsed = parseModelJsonArray(response.text ?? '[]');
+      modelCooldownUntil.delete(attempt.model);
       break;
     } catch (err) {
       lastError = err;
+      if (isRateLimitError(err)) {
+        const retrySecs = extractRetryAfterSeconds(err) ?? 20;
+        modelCooldownUntil.set(attempt.model, Date.now() + retrySecs * 1000);
+      }
       const isJsonIssue = err instanceof SyntaxError;
       if (!isTransientGeminiError(err) && !isJsonIssue) {
         throw err;
@@ -594,51 +643,37 @@ export default async function handler(
     });
 
     let questions;
-    if (specs.length === 1 && specs[0].questionCount > 12) {
+    if (specs.length === 1 && specs[0].questionCount > 20) {
       const spec = specs[0];
-      const batchCount = spec.questionCount > 24 ? 4 : 2;
-      const baseCount = Math.floor(spec.questionCount / batchCount);
-      let remainder = spec.questionCount % batchCount;
+      const half1 = Math.ceil(spec.questionCount / 2);
+      const half2 = spec.questionCount - half1;
 
-      const batches = Array.from({ length: batchCount }, (_, i) => {
-        const count = baseCount + (remainder-- > 0 ? 1 : 0);
-        const indicators = spec.kisiKisi.filter((_, idx) => idx % batchCount === i);
-        return {
-          count,
-          indicators: indicators.length > 0 ? indicators : spec.kisiKisi,
-          seed: seed + i * 3571,
-          note: `Bagian ${i + 1} dari ${batchCount}`,
-          staggerMs: i * 140,
-        };
-      });
+      const firstItems = await generateBatch(
+        ai,
+        [{ ...spec, questionCount: half1 }],
+        excludePrompts,
+        seed,
+        `Bagian 1 dari 2: Buat ${half1} soal bervariasi.`
+      );
+      await sleep(600);
+      const combinedExclude = [...firstItems.map((q) => q.prompt), ...excludePrompts].slice(0, 40);
+      const secondItems = await generateBatch(
+        ai,
+        [{ ...spec, questionCount: half2 }],
+        combinedExclude,
+        seed + 3571,
+        `Bagian 2 dari 2: Buat ${half2} soal berbeda.`
+      );
+      questions = [...firstItems.slice(0, half1), ...secondItems.slice(0, half2)];
+    } else if (specs.length > 4 && total > 22) {
+      const mid = Math.ceil(specs.length / 2);
+      const group1 = specs.slice(0, mid);
+      const group2 = specs.slice(mid);
 
-      const results = await Promise.all(
-        batches.map(async (b) => {
-          if (b.staggerMs > 0) await sleep(b.staggerMs);
-          const items = await generateBatch(
-            ai,
-            [{ ...spec, kisiKisi: b.indicators, questionCount: b.count }],
-            excludePrompts,
-            b.seed,
-            b.note
-          );
-          return items.slice(0, b.count);
-        })
-      );
-      questions = results.flat();
-    } else if (specs.length > 4) {
-      const chunkSize = Math.ceil(specs.length / 3);
-      const groups: SubjectGenerationSpec[][] = [];
-      for (let i = 0; i < specs.length; i += chunkSize) {
-        groups.push(specs.slice(i, i + chunkSize));
-      }
-      const results = await Promise.all(
-        groups.map(async (group, i) => {
-          if (i > 0) await sleep(i * 140);
-          return generateBatch(ai, group, excludePrompts, seed + i * 3571, `Kelompok ${i + 1}`);
-        })
-      );
-      questions = results.flat();
+      const part1 = await generateBatch(ai, group1, excludePrompts, seed, 'Kelompok 1');
+      await sleep(600);
+      const part2 = await generateBatch(ai, group2, excludePrompts, seed + 3571, 'Kelompok 2');
+      questions = [...part1, ...part2];
     } else {
       questions = await generateBatch(ai, specs, excludePrompts, seed, '');
     }
@@ -646,6 +681,9 @@ export default async function handler(
     return sendJson(res, 200, { questions });
   } catch (error) {
     const friendly = formatFriendlyGeminiError(error);
-    return sendJson(res, friendly.status, { error: friendly.message });
+    return sendJson(res, friendly.status, {
+      error: friendly.message,
+      ...(friendly.retryAfterSeconds ? { retryAfterSeconds: friendly.retryAfterSeconds } : {}),
+    });
   }
 }

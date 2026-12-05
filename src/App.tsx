@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
   Trophy,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { SUBJECTS, SUBJECT_MAP } from './data/questions';
 import {
+  QuestionGenerationError,
   buildKisiKisiBankQuestions,
   generateQuestionsByKisiKisi,
 } from './utils/questionGenerator';
@@ -151,7 +152,17 @@ export default function App() {
   const [quizSessionKey, setQuizSessionKey] = useState(0);
   const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
   const [quizGenerationError, setQuizGenerationError] = useState<string | null>(null);
+  const [retryCooldownSeconds, setRetryCooldownSeconds] = useState(0);
   const [questionSourceNotice, setQuestionSourceNotice] = useState<string | null>(null);
+  const isGeneratingRef = useRef(false);
+
+  useEffect(() => {
+    if (retryCooldownSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setRetryCooldownSeconds((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [retryCooldownSeconds]);
 
   const [lastAttempt, setLastAttempt] = useState<QuizAttempt | null>(null);
   const [lastAnswers, setLastAnswers] = useState<Record<string, number>>({});
@@ -230,8 +241,11 @@ export default function App() {
 
   const runQuestionGeneration = useCallback(
     async (config: QuizConfig, excludePrompts: string[] = []) => {
+      if (isGeneratingRef.current) return;
+      isGeneratingRef.current = true;
       setIsGeneratingQuiz(true);
       setQuizGenerationError(null);
+      setRetryCooldownSeconds(0);
       setView('quiz');
       window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -251,8 +265,12 @@ export default function App() {
           err instanceof Error
             ? err.message
             : 'Gagal menyusun soal baru dari kisi-kisi.';
+        if (err instanceof QuestionGenerationError && err.retryAfterSeconds) {
+          setRetryCooldownSeconds(Math.min(60, Math.max(1, err.retryAfterSeconds)));
+        }
         setQuizGenerationError(message);
       } finally {
+        isGeneratingRef.current = false;
         setIsGeneratingQuiz(false);
       }
     },
@@ -269,6 +287,7 @@ export default function App() {
     setActiveQuestions(bankQuestions);
     setQuizSessionKey((k) => k + 1);
     setQuizGenerationError(null);
+    setRetryCooldownSeconds(0);
     setQuestionSourceNotice(
       'Soal diambil dari bank soal bawaan yang diprioritaskan sesuai kisi-kisi materi aktif.'
     );
@@ -831,11 +850,14 @@ export default function App() {
                   <div className="mt-6 flex flex-wrap items-center gap-3">
                     <button
                       type="button"
+                      disabled={retryCooldownSeconds > 0}
                       onClick={handleRegenerateQuestions}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 whitespace-nowrap shrink-0"
                     >
                       <RefreshCw className="h-4 w-4" />
-                      Coba Generate Ulang
+                      {retryCooldownSeconds > 0
+                        ? `Coba Generate Ulang (${retryCooldownSeconds}d)`
+                        : 'Coba Generate Ulang'}
                     </button>
 
                     <button
