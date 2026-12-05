@@ -7,8 +7,14 @@ import {
   ArrowRight,
   ListChecks,
   ShieldCheck,
+  RefreshCw,
+  AlertCircle,
 } from 'lucide-react';
-import { SUBJECTS, SUBJECT_MAP, buildQuizQuestions } from './data/questions';
+import { SUBJECTS, SUBJECT_MAP } from './data/questions';
+import {
+  buildKisiKisiBankQuestions,
+  generateQuestionsByKisiKisi,
+} from './utils/questionGenerator';
 import {
   Question,
   QuizAttempt,
@@ -141,6 +147,10 @@ export default function App() {
   const [activeQuestions, setActiveQuestions] = useState<Question[]>([]);
   const [activeModeLabel, setActiveModeLabel] = useState('Simulasi TLA Lengkap (20 Soal)');
   const [activeConfig, setActiveConfig] = useState<QuizConfig>({ mode: 'simulasi_20' });
+  const [quizSessionKey, setQuizSessionKey] = useState(0);
+  const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
+  const [quizGenerationError, setQuizGenerationError] = useState<string | null>(null);
+  const [questionSourceNotice, setQuestionSourceNotice] = useState<string | null>(null);
 
   const [lastAttempt, setLastAttempt] = useState<QuizAttempt | null>(null);
   const [lastAnswers, setLastAnswers] = useState<Record<string, number>>({});
@@ -217,6 +227,52 @@ export default function App() {
     fetchRecords();
   }, [fetchRecords]);
 
+  const runQuestionGeneration = useCallback(
+    async (config: QuizConfig, excludePrompts: string[] = []) => {
+      setIsGeneratingQuiz(true);
+      setQuizGenerationError(null);
+      setView('quiz');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      try {
+        const generated = await generateQuestionsByKisiKisi(
+          config,
+          effectiveSubjects,
+          excludePrompts
+        );
+        setActiveQuestions(generated);
+        setQuizSessionKey((k) => k + 1);
+        setQuestionSourceNotice(
+          'Soal disusun otomatis mengacu pada kisi-kisi materi terbaru yang tersimpan.'
+        );
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Gagal menyusun soal baru dari kisi-kisi.';
+        setQuizGenerationError(message);
+      } finally {
+        setIsGeneratingQuiz(false);
+      }
+    },
+    [effectiveSubjects]
+  );
+
+  const handleUseBankFallback = () => {
+    const excludePrompts = activeQuestions.map((q) => q.prompt);
+    const bankQuestions = buildKisiKisiBankQuestions(
+      activeConfig,
+      effectiveSubjects,
+      excludePrompts
+    );
+    setActiveQuestions(bankQuestions);
+    setQuizSessionKey((k) => k + 1);
+    setQuizGenerationError(null);
+    setQuestionSourceNotice(
+      'Soal diambil dari bank soal bawaan yang diprioritaskan sesuai kisi-kisi materi aktif.'
+    );
+  };
+
   const handleStartQuiz = (studentIdentity: StudentIdentity, config: QuizConfig) => {
     setIdentity(studentIdentity);
     try {
@@ -225,7 +281,6 @@ export default function App() {
       // ignore
     }
 
-    const questions = buildQuizQuestions(config.mode, config.subjectId);
     const label =
       config.mode === 'simulasi_20'
         ? 'Simulasi Lengkap (20 Soal)'
@@ -234,11 +289,15 @@ export default function App() {
         : `Fokus ${SUBJECT_MAP[config.subjectId || 'pancasila'].shortName}`;
 
     setActiveConfig(config);
-    setActiveQuestions(questions);
     setActiveModeLabel(label);
+    setActiveQuestions([]);
     setStartModalOpen(false);
-    setView('quiz');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    void runQuestionGeneration(config);
+  };
+
+  const handleRegenerateQuestions = () => {
+    const excludePrompts = activeQuestions.map((q) => q.prompt);
+    void runQuestionGeneration(activeConfig, excludePrompts);
   };
 
   const handleFinishQuiz = async (answers: Record<string, number>, durationSeconds: number) => {
@@ -736,15 +795,77 @@ export default function App() {
           </div>
         )}
 
-        {view === 'quiz' && activeQuestions.length > 0 && (
-          <QuizArena
-            identity={identity}
-            questions={activeQuestions}
-            modeLabel={activeModeLabel}
-            isTeacher={isTeacher}
-            onFinish={handleFinishQuiz}
-            onCancel={() => setView('home')}
-          />
+        {view === 'quiz' && (
+          <>
+            {isGeneratingQuiz ? (
+              <div className="mx-auto max-w-2xl px-4 py-16 text-center sm:px-6">
+                <div className="rounded-xl border border-slate-200 bg-white p-8">
+                  <RefreshCw className="mx-auto h-8 w-8 animate-spin text-[#0284C7]" />
+                  <h2 className="mt-4 text-xl font-bold text-slate-900">
+                    Menyusun Soal Sesuai Kisi-Kisi
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                    Sedang membuat paket soal <strong>{activeModeLabel}</strong> yang mengacu langsung pada indikator kisi-kisi materi terbaru. Mohon tunggu sebentar...
+                  </p>
+                </div>
+              </div>
+            ) : quizGenerationError ? (
+              <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+                <div className="rounded-xl border border-red-200 bg-white p-6 sm:p-8">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+                    <div>
+                      <h2 className="text-lg font-bold text-slate-900">
+                        Tidak Dapat Generate Soal Otomatis
+                      </h2>
+                      <p className="mt-1 text-sm text-slate-600">{quizGenerationError}</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-6 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleRegenerateQuestions}
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      Coba Generate Ulang
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleUseBankFallback}
+                      className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                    >
+                      Gunakan Bank Soal Bawaan (Sesuai Kisi-kisi)
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setView('home')}
+                      className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:text-slate-900"
+                    >
+                      Kembali ke Beranda
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              activeQuestions.length > 0 && (
+                <QuizArena
+                  key={quizSessionKey}
+                  identity={identity}
+                  questions={activeQuestions}
+                  modeLabel={activeModeLabel}
+                  isTeacher={isTeacher}
+                  questionSourceNotice={questionSourceNotice}
+                  onRegenerateQuestions={handleRegenerateQuestions}
+                  onFinish={handleFinishQuiz}
+                  onCancel={() => setView('home')}
+                />
+              )
+            )}
+          </>
         )}
 
         {view === 'result' && lastAttempt && (
@@ -753,6 +874,7 @@ export default function App() {
             questions={activeQuestions}
             answers={lastAnswers}
             onRetry={() => openStartModal(activeConfig)}
+            onRegenerate={handleRegenerateQuestions}
             onGoLeaderboard={() => setView('leaderboard')}
             onGoHistory={() => setView('history')}
           />

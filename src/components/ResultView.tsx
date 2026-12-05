@@ -4,6 +4,7 @@ import {
   XCircle,
   Award,
   RotateCcw,
+  RefreshCw,
   Trophy,
   History,
   Lightbulb,
@@ -17,6 +18,7 @@ interface ResultViewProps {
   questions: Question[];
   answers: Record<string, number>;
   onRetry: () => void;
+  onRegenerate?: () => void;
   onGoLeaderboard: () => void;
   onGoHistory: () => void;
 }
@@ -28,6 +30,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
   questions,
   answers,
   onRetry,
+  onRegenerate,
   onGoLeaderboard,
   onGoHistory,
 }) => {
@@ -134,13 +137,27 @@ export const ResultView: React.FC<ResultViewProps> = ({
 
         {/* Quick Next Actions */}
         <div className="mt-6 flex flex-wrap items-center gap-3">
+          {onRegenerate && (
+            <button
+              type="button"
+              onClick={onRegenerate}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Generate Soal Baru
+            </button>
+          )}
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              onRegenerate
+                ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                : 'bg-[#0284C7] text-white hover:bg-[#0369A1]'
+            }`}
           >
             <RotateCcw className="h-4 w-4" />
-            Kerjakan Lagi
+            Pilih Paket Lain
           </button>
           <button
             type="button"

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, CheckCircle2, Clock, Eye } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CheckCircle2, Clock, Eye, RefreshCw } from 'lucide-react';
 import { SUBJECT_MAP } from '../data/questions';
 import { Question, StudentIdentity } from '../types';
 import { formatDuration } from '../utils/feedback';
@@ -9,6 +9,8 @@ interface QuizArenaProps {
   questions: Question[];
   modeLabel: string;
   isTeacher?: boolean;
+  questionSourceNotice?: string | null;
+  onRegenerateQuestions?: () => void;
   onFinish: (answers: Record<string, number>, durationSeconds: number) => void;
   onCancel: () => void;
 }
@@ -20,6 +22,8 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   questions,
   modeLabel,
   isTeacher = false,
+  questionSourceNotice,
+  onRegenerateQuestions,
   onFinish,
   onCancel,
 }) => {
@@ -27,6 +31,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [showTeacherKey, setShowTeacherKey] = useState(false);
 
   useEffect(() => {
@@ -80,11 +85,27 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
           <span className="text-slate-500">{modeLabel}</span>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4">
           <div className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
             <Clock className="h-4 w-4 text-slate-500" />
             <span className="font-mono-num">{formatDuration(elapsedSeconds)}</span>
           </div>
+          {onRegenerateQuestions && (
+            <button
+              type="button"
+              onClick={() => {
+                if (answeredCount > 0) {
+                  setConfirmRegenerate(true);
+                } else {
+                  onRegenerateQuestions();
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-[#0284C7]" />
+              <span>Generate Ulang Soal</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onCancel}
@@ -94,6 +115,10 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
           </button>
         </div>
       </div>
+
+      {questionSourceNotice && (
+        <p className="mb-4 text-xs text-slate-500">{questionSourceNotice}</p>
+      )}
 
       {/* Progress Line */}
       <div className="mb-6">
@@ -299,6 +324,42 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
                 className="rounded-lg bg-[#0284C7] px-5 py-2 text-sm font-semibold text-white hover:bg-[#0369A1]"
               >
                 Ya, Kumpulkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Regenerate Questions Confirmation Dialog */}
+      {confirmRegenerate && onRegenerateQuestions && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900">Generate Ulang Soal?</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Soal baru akan dibuat ulang sesuai kisi-kisi materi aktif. Jawaban yang sudah kamu pilih pada set soal saat ini akan direset.
+            </p>
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmRegenerate(false)}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmRegenerate(false);
+                  onRegenerateQuestions();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-5 py-2 text-sm font-semibold text-white hover:bg-[#0369A1]"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Ya, Generate Ulang
               </button>
             </div>
           </div>

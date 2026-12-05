@@ -290,6 +290,10 @@ export const StartModal: React.FC<StartModalProps> = ({
                 </div>
               </div>
             )}
+
+            <p className="mt-3 text-xs leading-relaxed text-slate-500">
+              Soal akan dibuat otomatis sesuai kisi-kisi terbaru yang tersimpan, dan bisa digenerate ulang kapan saja.
+            </p>
           </div>
 
           {error && (
