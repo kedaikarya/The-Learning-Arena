@@ -261,14 +261,19 @@ export default function App() {
           'Soal disusun otomatis mengacu pada kisi-kisi materi terbaru yang tersimpan.'
         );
       } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'Gagal menyusun soal baru dari kisi-kisi.';
-        if (err instanceof QuestionGenerationError && err.retryAfterSeconds) {
-          setRetryCooldownSeconds(Math.min(60, Math.max(1, err.retryAfterSeconds)));
-        }
-        setQuizGenerationError(message);
+        // Automatically fallback to curated question bank matching active kisi-kisi
+        const fallbackQuestions = buildKisiKisiBankQuestions(
+          config,
+          effectiveSubjects,
+          excludePrompts
+        );
+        setActiveQuestions(fallbackQuestions);
+        setQuizSessionKey((k) => k + 1);
+        setQuizGenerationError(null);
+        setRetryCooldownSeconds(0);
+        setQuestionSourceNotice(
+          'Soal diambil secara otomatis dari bank soal terkurasi sesuai kisi-kisi materi aktif.'
+        );
       } finally {
         isGeneratingRef.current = false;
         setIsGeneratingQuiz(false);
