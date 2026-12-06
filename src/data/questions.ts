@@ -178,8 +178,9 @@ export function buildQuizQuestions(
   subjectId?: SubjectId
 ): Question[] {
   if (mode === 'per_mapel' && subjectId) {
-    // All 40 questions for the chosen subject
-    return QUESTIONS.filter((q) => q.subjectId === subjectId);
+    // Up to 40 randomized questions for the chosen subject
+    const subjectQuestions = QUESTIONS.filter((q) => q.subjectId === subjectId);
+    return shuffleArray(subjectQuestions).slice(0, 40);
   }
 
   const perSubjectCount = mode === 'simulasi_30' ? 3 : 2;
