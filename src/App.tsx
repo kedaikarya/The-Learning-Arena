@@ -10,7 +10,7 @@ import {
   RefreshCw,
   AlertCircle,
 } from 'lucide-react';
-import { SUBJECTS, SUBJECT_MAP } from './data/questions';
+import { QUESTIONS, SUBJECTS, SUBJECT_MAP } from './data/questions';
 import {
   QuestionGenerationError,
   buildKisiKisiBankQuestions,
@@ -710,13 +710,13 @@ export default function App() {
                 <div>
                   <div className="text-xs text-slate-500">Cakupan Materi</div>
                   <div className="font-mono-num mt-1 text-xl font-bold text-slate-900">
-                    10 Mapel
+                    {effectiveSubjects.length} Mapel
                   </div>
                 </div>
                 <div>
                   <div className="text-xs text-slate-500">Bank Soal SAS</div>
                   <div className="font-mono-num mt-1 text-xl font-bold text-slate-900">
-                    400 Soal PG
+                    {QUESTIONS.length} Soal PG
                   </div>
                 </div>
                 <div>
@@ -763,7 +763,9 @@ export default function App() {
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                {effectiveSubjects.map((subject, idx) => (
+                {effectiveSubjects.map((subject, idx) => {
+                  const bankCount = QUESTIONS.filter((q) => q.subjectId === subject.id).length;
+                  return (
                   <article
                     key={subject.id}
                     className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300"
@@ -775,7 +777,7 @@ export default function App() {
                     >
                       <div className="flex items-center justify-between text-xs text-slate-400">
                         <span className="font-mono-num font-semibold">
-                          {String(idx + 1).padStart(2, '0')}
+                          {String(idx + 1).padStart(2, '0')} · {bankCount} Soal
                         </span>
                         <BookOpenCheck className="h-4 w-4 text-slate-400" />
                       </div>
@@ -805,7 +807,8 @@ export default function App() {
                       </button>
                     </div>
                   </article>
-                ))}
+                  );
+                })}
               </div>
             </section>
 

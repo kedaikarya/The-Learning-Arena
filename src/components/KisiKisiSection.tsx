@@ -272,8 +272,6 @@ export const KisiKisiSection: React.FC<KisiKisiSectionProps> = ({
                       <span className="font-mono-num font-semibold text-[#0284C7]">
                         {String(subjectIndex).padStart(2, '0')}
                       </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono-num">40 Soal Pilihan Ganda</span>
                       {isCustomized && (
                         <>
                           <span aria-hidden="true">·</span>
