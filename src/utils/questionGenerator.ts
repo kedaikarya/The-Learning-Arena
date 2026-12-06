@@ -1,5 +1,6 @@
 import { QUESTIONS } from '../data/questions';
-import { Question, QuizConfig, SubjectInfo } from '../types';
+import { Question, QuestionType, QuizConfig, SubjectInfo } from '../types';
+import { getQuestionType } from './questionEvaluator';
 
 interface SubjectGenerationSpec {
   subjectId: string;
@@ -7,6 +8,10 @@ interface SubjectGenerationSpec {
   studyTip: string;
   kisiKisi: string[];
   questionCount: number;
+}
+
+function isMixedPerMapel(config: QuizConfig): boolean {
+  return config.mode === 'per_mapel' && (config.questionFormat || 'mixed') === 'mixed';
 }
 
 function buildSpecsFromConfig(
@@ -22,7 +27,7 @@ function buildSpecsFromConfig(
         subjectName: targetSubject.name,
         studyTip: targetSubject.studyTip,
         kisiKisi: targetSubject.kisiKisi,
-        questionCount: 40,
+        questionCount: isMixedPerMapel(config) ? 28 : 40,
       },
     ];
   }
@@ -99,7 +104,7 @@ async function requestQuestionBatch(
         retryAfterSeconds?: number;
       };
     } catch {
-      // Non-JSON response (e.g. HTML proxy/timeout page)
+      // Non-JSON response
     }
   }
 
@@ -147,47 +152,6 @@ async function requestWithShortCooldownRetry(
   }
 }
 
-export async function generateQuestionsByKisiKisi(
-  config: QuizConfig,
-  subjects: SubjectInfo[],
-  excludePrompts: string[] = []
-): Promise<Question[]> {
-  const specs = buildSpecsFromConfig(config, subjects);
-
-  // For 40-question single-subject practice, run 2 sequential 20-question requests
-  // with gentle pacing and prioritize excluding firstHalf prompts on the second half.
-  if (config.mode === 'per_mapel' && specs.length === 1 && specs[0].questionCount > 20) {
-    const spec = specs[0];
-    const half1 = Math.ceil(spec.questionCount / 2);
-    const half2 = spec.questionCount - half1;
-
-    const firstHalf = await requestWithShortCooldownRetry(
-      config.mode,
-      [{ ...spec, questionCount: half1 }],
-      excludePrompts,
-      0
-    );
-
-    await sleepClient(800);
-
-    const nextExclude = [
-      ...firstHalf.map((q) => q.prompt),
-      ...excludePrompts,
-    ].slice(0, 40);
-
-    const secondHalf = await requestWithShortCooldownRetry(
-      config.mode,
-      [{ ...spec, questionCount: half2 }],
-      nextExclude,
-      7919
-    );
-
-    return [...firstHalf.slice(0, half1), ...secondHalf.slice(0, half2)];
-  }
-
-  return requestWithShortCooldownRetry(config.mode, specs, excludePrompts, 0);
-}
-
 function tokenizeKisiKisi(subject: SubjectInfo): string[] {
   const combined = `${subject.studyTip} ${subject.kisiKisi.join(' ')}`.toLowerCase();
   const stopWords = new Set([
@@ -219,21 +183,193 @@ function tokenizeKisiKisi(subject: SubjectInfo): string[] {
   );
 }
 
-function shuffleWithOptions(q: Question): Question {
-  const tagged = q.options.map((text, idx) => ({
-    text,
-    isCorrect: idx === q.correctIndex,
-  }));
-  for (let i = tagged.length - 1; i > 0; i--) {
+function shuffleArray<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [tagged[i], tagged[j]] = [tagged[j], tagged[i]];
+    [copy[i], copy[j]] = [copy[j], copy[i]];
   }
+  return copy;
+}
+
+function prepareQuestionForSession(q: Question): Question {
+  const qType = getQuestionType(q);
+  const freshId = `${q.id}-r${Math.random().toString(36).slice(2, 6)}`;
+
+  if (qType === 'drag_drop') {
+    const pairs = q.pairs || [];
+    const originalMatches = pairs.map((p) => p.match);
+    let shuffled = shuffleArray(originalMatches);
+    // Avoid leaving all answers in identical vertical alignment when >= 2 pairs exist
+    if (
+      originalMatches.length >= 2 &&
+      shuffled.every((val, idx) => val === originalMatches[idx])
+    ) {
+      shuffled = [...originalMatches.slice(1), originalMatches[0]];
+    }
+    return {
+      ...q,
+      id: freshId,
+      type: 'drag_drop',
+      shuffledMatches: shuffled,
+    };
+  }
+
+  if (qType === 'fill_blank') {
+    return {
+      ...q,
+      id: freshId,
+      type: 'fill_blank',
+    };
+  }
+
+  const rawOptions = q.options || ['', '', '', ''];
+  const tagged = rawOptions.map((text, idx) => ({
+    text,
+    isCorrect: idx === (q.correctIndex ?? 0),
+  }));
+  const shuffledOpts = shuffleArray(tagged);
+
   return {
     ...q,
-    id: `${q.id}-r${Math.random().toString(36).slice(2, 6)}`,
-    options: [tagged[0].text, tagged[1].text, tagged[2].text, tagged[3].text],
-    correctIndex: Math.max(0, tagged.findIndex((t) => t.isCorrect)) as 0 | 1 | 2 | 3,
+    id: freshId,
+    type: 'single_choice',
+    options: [
+      shuffledOpts[0].text,
+      shuffledOpts[1].text,
+      shuffledOpts[2].text,
+      shuffledOpts[3].text,
+    ],
+    correctIndex: Math.max(0, shuffledOpts.findIndex((t) => t.isCorrect)) as 0 | 1 | 2 | 3,
   };
+}
+
+function pickFromBankByType(
+  subject: SubjectInfo,
+  targetType: QuestionType,
+  count: number,
+  excludeSet: Set<string>
+): Question[] {
+  const keywords = tokenizeKisiKisi(subject);
+  const pool = QUESTIONS.filter(
+    (q) => q.subjectId === subject.id && getQuestionType(q) === targetType
+  );
+
+  const scored = pool.map((q) => {
+    const haystack = `${q.topic} ${q.prompt} ${q.explanation}`.toLowerCase();
+    let relevance = 0;
+    for (const kw of keywords) {
+      if (haystack.includes(kw)) relevance += 1;
+    }
+    const isExcluded = excludeSet.has(q.prompt.trim().toLowerCase());
+    return {
+      q,
+      relevance,
+      isExcluded,
+      tie: Math.random(),
+    };
+  });
+
+  scored.sort((a, b) => {
+    if (a.isExcluded !== b.isExcluded) return a.isExcluded ? 1 : -1;
+    if (b.relevance !== a.relevance) return b.relevance - a.relevance;
+    return a.tie - b.tie;
+  });
+
+  return scored.slice(0, count).map((item) => prepareQuestionForSession(item.q));
+}
+
+function interleaveMixedQuestions(
+  singleChoices: Question[],
+  fillBlanks: Question[],
+  dragDrops: Question[]
+): Question[] {
+  const result: Question[] = [];
+  const sc = [...singleChoices];
+  const fb = [...fillBlanks];
+  const dd = [...dragDrops];
+
+  // Spread interactive questions evenly across the 40-question set
+  let turn = 0;
+  while (sc.length > 0 || fb.length > 0 || dd.length > 0) {
+    // Take 2 single choice questions
+    for (let i = 0; i < 2 && sc.length > 0; i++) {
+      const next = sc.shift();
+      if (next) result.push(next);
+    }
+    // Alternate between fill_blank and drag_drop
+    if (turn % 2 === 0) {
+      if (fb.length > 0) result.push(fb.shift()!);
+      else if (dd.length > 0) result.push(dd.shift()!);
+    } else {
+      if (dd.length > 0) result.push(dd.shift()!);
+      else if (fb.length > 0) result.push(fb.shift()!);
+    }
+    turn += 1;
+  }
+
+  return result;
+}
+
+export async function generateQuestionsByKisiKisi(
+  config: QuizConfig,
+  subjects: SubjectInfo[],
+  excludePrompts: string[] = []
+): Promise<Question[]> {
+  const specs = buildSpecsFromConfig(config, subjects);
+  const excludeSet = new Set(excludePrompts.map((p) => p.trim().toLowerCase()));
+
+  let singleChoiceResult: Question[];
+
+  if (config.mode === 'per_mapel' && specs.length === 1 && specs[0].questionCount > 20) {
+    const spec = specs[0];
+    const half1 = Math.ceil(spec.questionCount / 2);
+    const half2 = spec.questionCount - half1;
+
+    const firstHalf = await requestWithShortCooldownRetry(
+      config.mode,
+      [{ ...spec, questionCount: half1 }],
+      excludePrompts,
+      0
+    );
+
+    await sleepClient(800);
+
+    const nextExclude = [
+      ...firstHalf.map((q) => q.prompt),
+      ...excludePrompts,
+    ].slice(0, 40);
+
+    const secondHalf = await requestWithShortCooldownRetry(
+      config.mode,
+      [{ ...spec, questionCount: half2 }],
+      nextExclude,
+      7919
+    );
+
+    singleChoiceResult = [...firstHalf.slice(0, half1), ...secondHalf.slice(0, half2)].map(
+      (q) => ({ ...q, type: 'single_choice' as const })
+    );
+  } else {
+    singleChoiceResult = (
+      await requestWithShortCooldownRetry(config.mode, specs, excludePrompts, 0)
+    ).map((q) => ({ ...q, type: 'single_choice' as const }));
+  }
+
+  if (isMixedPerMapel(config)) {
+    const targetSubject =
+      subjects.find((s) => s.id === (config.subjectId || 'pancasila')) || subjects[0];
+    const fillBlanks = pickFromBankByType(targetSubject, 'fill_blank', 6, excludeSet);
+    const dragDrops = pickFromBankByType(targetSubject, 'drag_drop', 6, excludeSet);
+    const neededPg = Math.max(0, 40 - fillBlanks.length - dragDrops.length);
+    return interleaveMixedQuestions(
+      singleChoiceResult.slice(0, neededPg),
+      fillBlanks,
+      dragDrops
+    );
+  }
+
+  return singleChoiceResult;
 }
 
 export function buildKisiKisiBankQuestions(
@@ -243,44 +379,25 @@ export function buildKisiKisiBankQuestions(
 ): Question[] {
   const excludeSet = new Set(excludePrompts.map((p) => p.trim().toLowerCase()));
 
-  const pickForSubject = (subject: SubjectInfo, count: number): Question[] => {
-    const keywords = tokenizeKisiKisi(subject);
-    const pool = QUESTIONS.filter((q) => q.subjectId === subject.id);
-
-    const scored = pool.map((q) => {
-      const haystack = `${q.topic} ${q.prompt} ${q.explanation}`.toLowerCase();
-      let relevance = 0;
-      for (const kw of keywords) {
-        if (haystack.includes(kw)) relevance += 1;
-      }
-      const isExcluded = excludeSet.has(q.prompt.trim().toLowerCase());
-      return {
-        q,
-        relevance,
-        isExcluded,
-        tie: Math.random(),
-      };
-    });
-
-    scored.sort((a, b) => {
-      if (a.isExcluded !== b.isExcluded) return a.isExcluded ? 1 : -1;
-      if (b.relevance !== a.relevance) return b.relevance - a.relevance;
-      return a.tie - b.tie;
-    });
-
-    return scored.slice(0, count).map((item) => shuffleWithOptions(item.q));
-  };
-
   if (config.mode === 'per_mapel') {
     const targetSubject =
       subjects.find((s) => s.id === (config.subjectId || 'pancasila')) || subjects[0];
-    return pickForSubject(targetSubject, 40);
+
+    if (isMixedPerMapel(config)) {
+      const fillBlanks = pickFromBankByType(targetSubject, 'fill_blank', 6, excludeSet);
+      const dragDrops = pickFromBankByType(targetSubject, 'drag_drop', 6, excludeSet);
+      const neededPg = Math.max(0, 40 - fillBlanks.length - dragDrops.length);
+      const singleChoices = pickFromBankByType(targetSubject, 'single_choice', neededPg, excludeSet);
+      return interleaveMixedQuestions(singleChoices, fillBlanks, dragDrops);
+    }
+
+    return pickFromBankByType(targetSubject, 'single_choice', 40, excludeSet);
   }
 
   const perSubjectCount = config.mode === 'simulasi_30' ? 3 : 2;
   const selected: Question[] = [];
   for (const subject of subjects) {
-    selected.push(...pickForSubject(subject, perSubjectCount));
+    selected.push(...pickFromBankByType(subject, 'single_choice', perSubjectCount, excludeSet));
   }
   return selected;
 }

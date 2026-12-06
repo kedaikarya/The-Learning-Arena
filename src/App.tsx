@@ -16,9 +16,11 @@ import {
   buildKisiKisiBankQuestions,
   generateQuestionsByKisiKisi,
 } from './utils/questionGenerator';
+import { evaluateQuestionAnswer } from './utils/questionEvaluator';
 import { playStartQuizSound } from './utils/soundEffects';
 import {
   Question,
+  QuestionAnswer,
   QuizAttempt,
   QuizConfig,
   StudentIdentity,
@@ -165,7 +167,7 @@ export default function App() {
   }, [retryCooldownSeconds]);
 
   const [lastAttempt, setLastAttempt] = useState<QuizAttempt | null>(null);
-  const [lastAnswers, setLastAnswers] = useState<Record<string, number>>({});
+  const [lastAnswers, setLastAnswers] = useState<Record<string, QuestionAnswer>>({});
 
   const [leaderboard, setLeaderboard] = useState<QuizAttempt[]>([]);
   const [allAttempts, setAllAttempts] = useState<QuizAttempt[]>(loadLocalAttempts);
@@ -257,8 +259,12 @@ export default function App() {
         );
         setActiveQuestions(generated);
         setQuizSessionKey((k) => k + 1);
+        const mixedHint =
+          config.mode === 'per_mapel' && (config.questionFormat || 'mixed') === 'mixed';
         setQuestionSourceNotice(
-          'Soal disusun otomatis mengacu pada kisi-kisi materi terbaru yang tersimpan.'
+          mixedHint
+            ? 'Paket campuran aktif: 28 Pilihan Ganda, 6 Isian Singkat, dan 6 Drag & Drop sesuai kisi-kisi materi terbaru.'
+            : 'Soal disusun otomatis mengacu pada kisi-kisi materi terbaru yang tersimpan.'
         );
       } catch (err) {
         // Automatically fallback to curated question bank matching active kisi-kisi
@@ -271,8 +277,12 @@ export default function App() {
         setQuizSessionKey((k) => k + 1);
         setQuizGenerationError(null);
         setRetryCooldownSeconds(0);
+        const mixedHint =
+          config.mode === 'per_mapel' && (config.questionFormat || 'mixed') === 'mixed';
         setQuestionSourceNotice(
-          'Soal diambil secara otomatis dari bank soal terkurasi sesuai kisi-kisi materi aktif.'
+          mixedHint
+            ? 'Paket campuran dari bank soal terkurasi: 28 Pilihan Ganda, 6 Isian Singkat, dan 6 Drag & Drop sesuai kisi-kisi aktif.'
+            : 'Soal diambil secara otomatis dari bank soal terkurasi sesuai kisi-kisi materi aktif.'
         );
       } finally {
         isGeneratingRef.current = false;
@@ -325,14 +335,17 @@ export default function App() {
     void runQuestionGeneration(activeConfig, excludePrompts);
   };
 
-  const handleFinishQuiz = async (answers: Record<string, number>, durationSeconds: number) => {
+  const handleFinishQuiz = async (
+    answers: Record<string, QuestionAnswer>,
+    durationSeconds: number
+  ) => {
     let correctCount = 0;
     const perSubjectCounts = new Map<string, { correct: number; total: number }>();
 
     for (const q of activeQuestions) {
       const entry = perSubjectCounts.get(q.subjectId) || { correct: 0, total: 0 };
       entry.total += 1;
-      if (answers[q.id] === q.correctIndex) {
+      if (evaluateQuestionAnswer(q, answers[q.id])) {
         correctCount += 1;
         entry.correct += 1;
       }

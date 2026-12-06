@@ -1,9 +1,25 @@
-import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, CheckCircle2, Clock, Eye, RefreshCw } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CheckCircle2,
+  Clock,
+  Eye,
+  RefreshCw,
+  GripVertical,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { SUBJECT_MAP } from '../data/questions';
-import { Question, StudentIdentity } from '../types';
+import { Question, QuestionAnswer, StudentIdentity } from '../types';
 import { formatDuration } from '../utils/feedback';
 import { playNextQuestionSound } from '../utils/soundEffects';
+import {
+  formatCorrectAnswerDisplay,
+  getQuestionType,
+  getQuestionTypeLabel,
+  isQuestionAnswered,
+} from '../utils/questionEvaluator';
 import { MathVisualFigure } from './MathVisualFigure';
 
 interface QuizArenaProps {
@@ -13,7 +29,7 @@ interface QuizArenaProps {
   isTeacher?: boolean;
   questionSourceNotice?: string | null;
   onRegenerateQuestions?: () => void;
-  onFinish: (answers: Record<string, number>, durationSeconds: number) => void;
+  onFinish: (answers: Record<string, QuestionAnswer>, durationSeconds: number) => void;
   onCancel: () => void;
 }
 
@@ -30,11 +46,16 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   onCancel,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [answers, setAnswers] = useState<Record<string, QuestionAnswer>>({});
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [showTeacherKey, setShowTeacherKey] = useState(false);
+
+  // Interactive drag-and-drop & tap-to-pair states
+  const [selectedChip, setSelectedChip] = useState<string | null>(null);
+  const [draggedChip, setDraggedChip] = useState<string | null>(null);
+  const [dragOverPairId, setDragOverPairId] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -43,8 +64,15 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    setSelectedChip(null);
+    setDraggedChip(null);
+    setDragOverPairId(null);
+  }, [currentIndex]);
+
   const currentQuestion = questions[currentIndex];
-  const answeredCount = Object.keys(answers).length;
+  const currentType = getQuestionType(currentQuestion);
+  const answeredCount = questions.filter((q) => isQuestionAnswered(q, answers[q.id])).length;
   const unansweredCount = questions.length - answeredCount;
   const subjectInfo = SUBJECT_MAP[currentQuestion.subjectId];
 
@@ -55,23 +83,106 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
     }));
   };
 
+  const handleFillBlankChange = (value: string) => {
+    setAnswers((prev) => ({
+      ...prev,
+      [currentQuestion.id]: value,
+    }));
+  };
+
+  const currentDragMap: Record<string, string> = useMemo(() => {
+    const raw = answers[currentQuestion.id];
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      return raw as Record<string, string>;
+    }
+    return {};
+  }, [answers, currentQuestion.id]);
+
+  const availableMatchChips = useMemo(() => {
+    if (currentType !== 'drag_drop') return [];
+    const pairs = currentQuestion.pairs || [];
+    const allMatches =
+      currentQuestion.shuffledMatches && currentQuestion.shuffledMatches.length === pairs.length
+        ? currentQuestion.shuffledMatches
+        : pairs.map((p) => p.match);
+    const usedSet = new Set(Object.values(currentDragMap));
+    return allMatches.filter((m) => !usedSet.has(m));
+  }, [currentType, currentQuestion.pairs, currentQuestion.shuffledMatches, currentDragMap]);
+
+  const assignChipToPair = (pairId: string, chipText: string) => {
+    setAnswers((prev) => {
+      const existing = prev[currentQuestion.id];
+      const nextMap: Record<string, string> =
+        existing && typeof existing === 'object' && !Array.isArray(existing)
+          ? { ...(existing as Record<string, string>) }
+          : {};
+
+      // Remove this chip if it was previously placed on another slot
+      for (const key of Object.keys(nextMap)) {
+        if (nextMap[key] === chipText) {
+          delete nextMap[key];
+        }
+      }
+      nextMap[pairId] = chipText;
+      return {
+        ...prev,
+        [currentQuestion.id]: nextMap,
+      };
+    });
+    setSelectedChip(null);
+    setDraggedChip(null);
+    setDragOverPairId(null);
+  };
+
+  const clearPairSlot = (pairId: string) => {
+    setAnswers((prev) => {
+      const existing = prev[currentQuestion.id];
+      if (!existing || typeof existing !== 'object' || Array.isArray(existing)) return prev;
+      const nextMap = { ...(existing as Record<string, string>) };
+      delete nextMap[pairId];
+      return {
+        ...prev,
+        [currentQuestion.id]: nextMap,
+      };
+    });
+  };
+
+  const resetAllPairs = () => {
+    setAnswers((prev) => {
+      const next = { ...prev };
+      delete next[currentQuestion.id];
+      return next;
+    });
+    setSelectedChip(null);
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (confirmSubmit) return;
+      if (confirmSubmit || confirmRegenerate) return;
+      const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+      const isTyping = activeTag === 'input' || activeTag === 'textarea';
+      if (isTyping) return;
+
       if (e.key === 'ArrowRight') {
         setCurrentIndex((i) => Math.min(questions.length - 1, i + 1));
       } else if (e.key === 'ArrowLeft') {
         setCurrentIndex((i) => Math.max(0, i - 1));
-      } else if (['1', '2', '3', '4'].includes(e.key)) {
+      } else if (currentType === 'single_choice' && ['1', '2', '3', '4'].includes(e.key)) {
         const idx = Number(e.key) - 1;
         setAnswers((prev) => ({ ...prev, [currentQuestion.id]: idx }));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmSubmit, currentQuestion.id, questions.length]);
+  }, [confirmSubmit, confirmRegenerate, currentQuestion.id, currentType, questions.length]);
 
   const progressPercent = Math.round(((currentIndex + 1) / questions.length) * 100);
+  const typeBadgeStyle =
+    currentType === 'fill_blank'
+      ? 'border-amber-200 bg-amber-50 text-amber-800'
+      : currentType === 'drag_drop'
+      ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+      : 'border-sky-200 bg-sky-50 text-[#0369A1]';
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
@@ -152,6 +263,9 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
                 <span className="font-semibold text-[#0284C7]">{subjectInfo.name}</span>
                 <span aria-hidden="true">·</span>
                 <span>{currentQuestion.topic}</span>
+                <span className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${typeBadgeStyle}`}>
+                  {getQuestionTypeLabel(currentType)}
+                </span>
               </div>
 
               {isTeacher && (
@@ -175,45 +289,253 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
               visual={currentQuestion.mathVisual}
             />
 
-            <div className="mt-6 space-y-3" role="radiogroup" aria-label="Pilihan jawaban">
-              {currentQuestion.options.map((optionText, idx) => {
-                const isSelected = answers[currentQuestion.id] === idx;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    onClick={() => handleSelectOption(idx)}
-                    className={`flex min-h-[52px] w-full items-start gap-3.5 rounded-lg border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#0284C7] ${
-                      isSelected
-                        ? 'border-[#0284C7] bg-[#0284C7]/6 text-slate-900'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span
-                      className={`font-mono-num mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold ${
+            {/* TYPE 1: SINGLE CHOICE */}
+            {currentType === 'single_choice' && (
+              <div className="mt-6 space-y-3" role="radiogroup" aria-label="Pilihan jawaban">
+                {(currentQuestion.options || []).map((optionText, idx) => {
+                  const isSelected = answers[currentQuestion.id] === idx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() => handleSelectOption(idx)}
+                      className={`flex min-h-[52px] w-full items-start gap-3.5 rounded-lg border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#0284C7] ${
                         isSelected
-                          ? 'bg-[#0284C7] text-white'
-                          : 'bg-slate-100 text-slate-600'
+                          ? 'border-[#0284C7] bg-[#0284C7]/6 text-slate-900'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                       }`}
                     >
-                      {OPTION_LETTERS[idx]}
-                    </span>
-                    <span className="text-sm leading-relaxed sm:text-[15px]">{optionText}</span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span
+                        className={`font-mono-num mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold ${
+                          isSelected
+                            ? 'bg-[#0284C7] text-white'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {OPTION_LETTERS[idx]}
+                      </span>
+                      <span className="text-sm leading-relaxed sm:text-[15px]">{optionText}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* TYPE 2: FILL IN THE BLANK */}
+            {currentType === 'fill_blank' && (
+              <div className="mt-6 space-y-3">
+                <label
+                  htmlFor={`fill-blank-${currentQuestion.id}`}
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Ketik Jawaban Singkatmu:
+                </label>
+                <div className="relative">
+                  <input
+                    id={`fill-blank-${currentQuestion.id}`}
+                    type="text"
+                    autoComplete="off"
+                    value={typeof answers[currentQuestion.id] === 'string' ? (answers[currentQuestion.id] as string) : ''}
+                    onChange={(e) => handleFillBlankChange(e.target.value)}
+                    placeholder={currentQuestion.answerPlaceholder || 'Ketik jawaban di sini...'}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#0284C7]/20"
+                  />
+                  {typeof answers[currentQuestion.id] === 'string' &&
+                    (answers[currentQuestion.id] as string).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleFillBlankChange('')}
+                        aria-label="Hapus ketikan jawaban"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                </div>
+                {currentQuestion.hintText && (
+                  <p className="text-xs text-slate-500">
+                    Petunjuk: {currentQuestion.hintText}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* TYPE 3: DRAG & DROP (plus Tap-to-Pair) */}
+            {currentType === 'drag_drop' && (
+              <div className="mt-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-500">
+                    Seret kartu jawaban ke kotak pasangan yang sesuai, atau klik kartu lalu klik kotaknya.
+                  </p>
+                  {Object.keys(currentDragMap).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetAllPairs}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reset Pasangan
+                    </button>
+                  )}
+                </div>
+
+                {/* Available Draggable / Tappable Cards */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Pilihan Kartu Jawaban ({availableMatchChips.length} tersisa)
+                  </div>
+                  {availableMatchChips.length === 0 ? (
+                    <p className="py-2 text-xs font-medium text-emerald-700">
+                      Semua kartu jawaban sudah ditempatkan pada pasangannya.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {availableMatchChips.map((chipText) => {
+                        const isPicked = selectedChip === chipText;
+                        return (
+                          <button
+                            key={chipText}
+                            type="button"
+                            draggable
+                            onDragStart={(e) => {
+                              setDraggedChip(chipText);
+                              setSelectedChip(chipText);
+                              e.dataTransfer.setData('text/plain', chipText);
+                              e.dataTransfer.effectAllowed = 'move';
+                            }}
+                            onDragEnd={() => {
+                              setDraggedChip(null);
+                              setDragOverPairId(null);
+                            }}
+                            onClick={() =>
+                              setSelectedChip((prev) => (prev === chipText ? null : chipText))
+                            }
+                            className={`inline-flex cursor-grab items-center gap-1.5 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-all active:cursor-grabbing sm:text-sm ${
+                              isPicked
+                                ? 'border-[#0284C7] bg-[#0284C7] text-white shadow-sm'
+                                : 'border-slate-300 bg-white text-slate-800 hover:border-[#0284C7] hover:bg-sky-50'
+                            }`}
+                          >
+                            <GripVertical
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                isPicked ? 'text-white/80' : 'text-slate-400'
+                              }`}
+                            />
+                            <span>{chipText}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Target Matching Slots */}
+                <div className="space-y-2.5">
+                  {(currentQuestion.pairs || []).map((pair, idx) => {
+                    const placedMatch = currentDragMap[pair.id];
+                    const isOver = dragOverPairId === pair.id;
+                    const canTapAssign = Boolean(selectedChip);
+
+                    return (
+                      <div
+                        key={pair.id}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverPairId !== pair.id) {
+                            setDragOverPairId(pair.id);
+                          }
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverPairId === pair.id) {
+                            setDragOverPairId(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const dropped =
+                            draggedChip || e.dataTransfer.getData('text/plain') || selectedChip;
+                          if (dropped) {
+                            assignChipToPair(pair.id, dropped);
+                          }
+                          setDragOverPairId(null);
+                        }}
+                        className={`grid grid-cols-1 gap-2.5 rounded-xl border p-3 transition-colors sm:grid-cols-12 sm:items-center ${
+                          isOver
+                            ? 'border-[#0284C7] bg-sky-50'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5 sm:col-span-6">
+                          <span className="font-mono-num mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-100 text-[11px] font-bold text-slate-600">
+                            {idx + 1}
+                          </span>
+                          <span className="text-sm font-medium leading-snug text-slate-900">
+                            {pair.prompt}
+                          </span>
+                        </div>
+
+                        <div className="sm:col-span-6">
+                          {placedMatch ? (
+                            <div
+                              onClick={() => {
+                                if (selectedChip && selectedChip !== placedMatch) {
+                                  assignChipToPair(pair.id, selectedChip);
+                                }
+                              }}
+                              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-semibold sm:text-sm ${
+                                canTapAssign
+                                  ? 'cursor-pointer border-[#0284C7] bg-sky-50 text-[#0369A1]'
+                                  : 'border-sky-200 bg-sky-50/70 text-[#0369A1]'
+                              }`}
+                            >
+                              <span className="leading-snug">{placedMatch}</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  clearPairSlot(pair.id);
+                                }}
+                                aria-label={`Lepas pasangan ${pair.prompt}`}
+                                className="rounded p-1 text-slate-400 hover:bg-white hover:text-red-600 shrink-0"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (selectedChip) {
+                                  assignChipToPair(pair.id, selectedChip);
+                                }
+                              }}
+                              className={`flex min-h-[42px] w-full items-center justify-center rounded-lg border border-dashed px-3 py-2 text-center text-xs transition-colors ${
+                                canTapAssign
+                                  ? 'border-[#0284C7] bg-sky-50/60 font-semibold text-[#0284C7] hover:bg-sky-100/70'
+                                  : 'border-slate-300 bg-slate-50 text-slate-400'
+                              }`}
+                            >
+                              {canTapAssign
+                                ? `Klik untuk taruh "${selectedChip}"`
+                                : 'Seret atau klik kartu lalu taruh di sini'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {isTeacher && showTeacherKey && (
               <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-emerald-950">
                 <div>
                   <span className="font-semibold">Kunci Jawaban: </span>
-                  <span className="font-bold">
-                    {OPTION_LETTERS[currentQuestion.correctIndex]}.{' '}
-                    {currentQuestion.options[currentQuestion.correctIndex]}
-                  </span>
+                  <span className="font-bold">{formatCorrectAnswerDisplay(currentQuestion)}</span>
                 </div>
                 <p className="mt-1 text-emerald-900">{currentQuestion.explanation}</p>
               </div>
@@ -267,7 +589,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
 
             <div className="mt-4 grid grid-cols-5 gap-2">
               {questions.map((q, idx) => {
-                const isAnswered = answers[q.id] !== undefined;
+                const isAnswered = isQuestionAnswered(q, answers[q.id]);
                 const isCurrent = idx === currentIndex;
                 return (
                   <button

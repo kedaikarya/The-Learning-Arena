@@ -75,13 +75,29 @@ export interface MathVisual {
   timeLabel?: string;
 }
 
+export type QuestionType = 'single_choice' | 'fill_blank' | 'drag_drop';
+
+export interface DragDropPair {
+  id: string;
+  prompt: string;
+  match: string;
+}
+
+export type QuestionAnswer = number | string | Record<string, string>;
+
 export interface Question {
   id: string;
   subjectId: SubjectId;
+  type?: QuestionType;
   topic: string;
   prompt: string;
-  options: [string, string, string, string];
-  correctIndex: 0 | 1 | 2 | 3;
+  options?: [string, string, string, string];
+  correctIndex?: 0 | 1 | 2 | 3;
+  acceptedAnswers?: string[];
+  answerPlaceholder?: string;
+  hintText?: string;
+  pairs?: DragDropPair[];
+  shuffledMatches?: string[];
   explanation: string;
   mathVisual?: MathVisual;
 }
@@ -93,10 +109,12 @@ export interface StudentIdentity {
 }
 
 export type QuizMode = 'simulasi_20' | 'simulasi_30' | 'per_mapel';
+export type QuestionFormatPreference = 'mixed' | 'single_choice_only';
 
 export interface QuizConfig {
   mode: QuizMode;
   subjectId?: SubjectId;
+  questionFormat?: QuestionFormatPreference;
 }
 
 export interface SubjectBreakdown {
@@ -127,5 +145,5 @@ export interface QuizAttempt {
   durationSeconds: number;
   completedAt: string;
   subjectBreakdown: SubjectBreakdown[];
-  answers?: Record<string, number>;
+  answers?: Record<string, QuestionAnswer>;
 }

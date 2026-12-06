@@ -4,6 +4,7 @@ import { IPAS_QUESTIONS, BAHASA_INDONESIA_QUESTIONS } from './bank_ipas_bind';
 import { BAHASA_JAWA_QUESTIONS, BAHASA_INGGRIS_QUESTIONS } from './bank_bjawa_binggris';
 import { SENI_MUSIK_QUESTIONS, SENI_RUPA_QUESTIONS } from './bank_musik_rupa';
 import { PENDIDIKAN_AGAMA_QUESTIONS, PJOK_QUESTIONS } from './bank_agama_pjok';
+import { MIXED_TYPE_QUESTIONS } from './bank_mixed_types';
 
 export const SUBJECTS: SubjectInfo[] = [
   {
@@ -172,6 +173,7 @@ export const QUESTIONS: Question[] = [
   ...SENI_RUPA_QUESTIONS,
   ...PENDIDIKAN_AGAMA_QUESTIONS,
   ...PJOK_QUESTIONS,
+  ...MIXED_TYPE_QUESTIONS,
 ];
 
 function shuffleArray<T>(items: T[]): T[] {
@@ -187,16 +189,18 @@ export function buildQuizQuestions(
   mode: 'simulasi_20' | 'simulasi_30' | 'per_mapel',
   subjectId?: SubjectId
 ): Question[] {
+  const singleChoicePool = QUESTIONS.filter((q) => !q.type || q.type === 'single_choice');
+
   if (mode === 'per_mapel' && subjectId) {
     // Up to 40 randomized questions for the chosen subject
-    const subjectQuestions = QUESTIONS.filter((q) => q.subjectId === subjectId);
+    const subjectQuestions = singleChoicePool.filter((q) => q.subjectId === subjectId);
     return shuffleArray(subjectQuestions).slice(0, 40);
   }
 
   const perSubjectCount = mode === 'simulasi_30' ? 3 : 2;
   const selected: Question[] = [];
   for (const subject of SUBJECTS) {
-    const subjectQuestions = QUESTIONS.filter((q) => q.subjectId === subject.id);
+    const subjectQuestions = singleChoicePool.filter((q) => q.subjectId === subject.id);
     selected.push(...shuffleArray(subjectQuestions).slice(0, perSubjectCount));
   }
   return selected;

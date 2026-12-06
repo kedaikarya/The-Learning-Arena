@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { X, Play, BookOpen, Layers } from 'lucide-react';
 import { SUBJECTS } from '../data/questions';
-import { QuizConfig, QuizMode, StudentIdentity, SubjectId, SubjectInfo } from '../types';
+import {
+  QuestionFormatPreference,
+  QuizConfig,
+  QuizMode,
+  StudentIdentity,
+  SubjectId,
+  SubjectInfo,
+} from '../types';
 import { playStartQuizSound } from '../utils/soundEffects';
 
 interface StartModalProps {
@@ -29,6 +36,9 @@ export const StartModal: React.FC<StartModalProps> = ({
   const [kelas, setKelas] = useState<string>(normalizedInitialClass);
   const [mode, setMode] = useState<QuizMode>(initialConfig.mode);
   const [subjectId, setSubjectId] = useState<SubjectId>(initialConfig.subjectId || 'pancasila');
+  const [questionFormat, setQuestionFormat] = useState<QuestionFormatPreference>(
+    initialConfig.questionFormat || 'mixed'
+  );
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -37,6 +47,7 @@ export const StartModal: React.FC<StartModalProps> = ({
       if (initialConfig.subjectId) {
         setSubjectId(initialConfig.subjectId);
       }
+      setQuestionFormat(initialConfig.questionFormat || 'mixed');
       setError('');
     }
   }, [isOpen, initialConfig]);
@@ -68,7 +79,11 @@ export const StartModal: React.FC<StartModalProps> = ({
     playStartQuizSound();
     onStart(
       { nickname: cleanName, absen: cleanAbsen, kelas: cleanKelas },
-      { mode, subjectId: mode === 'per_mapel' ? subjectId : undefined }
+      {
+        mode,
+        subjectId: mode === 'per_mapel' ? subjectId : undefined,
+        questionFormat: mode === 'per_mapel' ? questionFormat : 'single_choice_only',
+      }
     );
   };
 
@@ -246,7 +261,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                     <span className="font-mono-num text-xs text-slate-500">40 Soal</span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Fokus melatih 40 soal satu mata pelajaran tertentu sesuai pilihanmu.
+                    Fokus melatih 40 soal satu mata pelajaran (bisa campuran PG, Isian Singkat & Drag-Drop, atau PG saja).
                   </p>
                 </div>
               </button>
@@ -273,6 +288,47 @@ export const StartModal: React.FC<StartModalProps> = ({
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div>
+                  <span className="mb-1.5 block text-xs font-medium text-slate-600">
+                    Variasi Jenis Soal (40 Soal)
+                  </span>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => setQuestionFormat('mixed')}
+                      className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                        questionFormat === 'mixed'
+                          ? 'border-[#0284C7] bg-[#0284C7]/6 text-slate-900'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold text-slate-900">
+                        Campuran (Rekomendasi)
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        28 PG · 6 Isian · 6 Drag & Drop
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setQuestionFormat('single_choice_only')}
+                      className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                        questionFormat === 'single_choice_only'
+                          ? 'border-[#0284C7] bg-[#0284C7]/6 text-slate-900'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold text-slate-900">
+                        Pilihan Ganda Saja
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        40 Soal Pilihan Ganda klasik
+                      </div>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">

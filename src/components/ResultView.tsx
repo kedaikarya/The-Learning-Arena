@@ -10,14 +10,19 @@ import {
   Lightbulb,
 } from 'lucide-react';
 import { SUBJECT_MAP } from '../data/questions';
-import { Question, QuizAttempt } from '../types';
+import { Question, QuestionAnswer, QuizAttempt } from '../types';
 import { formatDuration, generateAutoFeedback } from '../utils/feedback';
+import {
+  evaluateQuestionAnswer,
+  getQuestionType,
+  getQuestionTypeLabel,
+} from '../utils/questionEvaluator';
 import { MathVisualFigure } from './MathVisualFigure';
 
 interface ResultViewProps {
   attempt: QuizAttempt;
   questions: Question[];
-  answers: Record<string, number>;
+  answers: Record<string, QuestionAnswer>;
   onRetry: () => void;
   onRegenerate?: () => void;
   onGoLeaderboard: () => void;
@@ -44,7 +49,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
   );
 
   const filteredQuestions = questions.filter((q) => {
-    const isCorrect = answers[q.id] === q.correctIndex;
+    const isCorrect = evaluateQuestionAnswer(q, answers[q.id]);
     if (reviewFilter === 'wrong') return !isCorrect;
     if (reviewFilter === 'correct') return isCorrect;
     return true;
@@ -253,15 +258,16 @@ export const ResultView: React.FC<ResultViewProps> = ({
             </p>
           ) : (
             filteredQuestions.map((q) => {
-              const selected = answers[q.id];
-              const isCorrect = selected === q.correctIndex;
+              const rawAnswer = answers[q.id];
+              const qType = getQuestionType(q);
+              const isCorrect = evaluateQuestionAnswer(q, rawAnswer);
               const subject = SUBJECT_MAP[q.subjectId];
               const questionNumber = questions.findIndex((item) => item.id === q.id) + 1;
 
               return (
                 <div key={q.id} className="py-5 first:pt-2 last:pb-0">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <span className="font-mono-num font-semibold text-slate-800">
                         Soal {questionNumber}
                       </span>
@@ -269,6 +275,9 @@ export const ResultView: React.FC<ResultViewProps> = ({
                       <span>{subject.name}</span>
                       <span aria-hidden="true">·</span>
                       <span>{q.topic}</span>
+                      <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                        {getQuestionTypeLabel(qType)}
+                      </span>
                     </div>
 
                     <div
@@ -294,27 +303,89 @@ export const ResultView: React.FC<ResultViewProps> = ({
 
                   <MathVisualFigure subjectId={q.subjectId} visual={q.mathVisual} compact />
 
-                  <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                      <span className="text-slate-500">Jawaban Kamu: </span>
-                      <span
-                        className={`font-semibold ${
-                          isCorrect ? 'text-emerald-700' : 'text-red-700'
-                        }`}
-                      >
-                        {selected !== undefined
-                          ? `${OPTION_LETTERS[selected]}. ${q.options[selected]}`
-                          : 'Tidak dijawab'}
-                      </span>
-                    </div>
+                  {qType === 'single_choice' && (
+                    <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                        <span className="text-slate-500">Jawaban Kamu: </span>
+                        <span
+                          className={`font-semibold ${
+                            isCorrect ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {typeof rawAnswer === 'number' && q.options?.[rawAnswer] !== undefined
+                            ? `${OPTION_LETTERS[rawAnswer]}. ${q.options[rawAnswer]}`
+                            : 'Tidak dijawab'}
+                        </span>
+                      </div>
 
-                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2">
-                      <span className="text-slate-600">Kunci Jawaban: </span>
-                      <span className="font-semibold text-emerald-800">
-                        {OPTION_LETTERS[q.correctIndex]}. {q.options[q.correctIndex]}
-                      </span>
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2">
+                        <span className="text-slate-600">Kunci Jawaban: </span>
+                        <span className="font-semibold text-emerald-800">
+                          {OPTION_LETTERS[q.correctIndex ?? 0]}.{' '}
+                          {q.options?.[q.correctIndex ?? 0] || ''}
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  )}
+
+                  {qType === 'fill_blank' && (
+                    <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                        <span className="text-slate-500">Jawaban Kamu: </span>
+                        <span
+                          className={`font-semibold ${
+                            isCorrect ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {typeof rawAnswer === 'string' && rawAnswer.trim()
+                            ? rawAnswer.trim()
+                            : 'Tidak dijawab'}
+                        </span>
+                      </div>
+
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2">
+                        <span className="text-slate-600">Kunci Jawaban: </span>
+                        <span className="font-semibold text-emerald-800">
+                          {q.acceptedAnswers?.[0] || '-'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {qType === 'drag_drop' && (
+                    <div className="mt-3 space-y-1.5 text-xs">
+                      {(q.pairs || []).map((pair) => {
+                        const userMap =
+                          rawAnswer && typeof rawAnswer === 'object' && !Array.isArray(rawAnswer)
+                            ? (rawAnswer as Record<string, string>)
+                            : {};
+                        const userMatch = userMap[pair.id];
+                        const pairOk = userMatch === pair.match;
+                        return (
+                          <div
+                            key={pair.id}
+                            className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:flex-row sm:items-center"
+                          >
+                            <span className="font-medium text-slate-800">{pair.prompt}</span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`font-semibold ${
+                                  pairOk ? 'text-emerald-700' : 'text-red-700'
+                                }`}
+                              >
+                                Jawaban: {userMatch || 'Kosong'}
+                              </span>
+                              {!pairOk && (
+                                <span className="font-semibold text-emerald-800">
+                                  (Benar: {pair.match})
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
                     <span className="font-semibold text-slate-800">Pembahasan: </span>
