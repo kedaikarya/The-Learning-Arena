@@ -195,6 +195,17 @@ export default function App() {
   const fetchRecords = useCallback(async () => {
     setIsLoadingData(true);
     const localData = loadLocalAttempts();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const sortedLocal = [...localData].sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (a.durationSeconds !== b.durationSeconds) return a.durationSeconds - b.durationSeconds;
+        return new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime();
+      });
+      setAllAttempts(localData);
+      setLeaderboard(sortedLocal);
+      setIsLoadingData(false);
+      return;
+    }
     try {
       const [cloudLeaderboard, cloudHistory, cloudKisiKisi] = await Promise.all([
         fetchLeaderboardFromFirestore(),
@@ -831,6 +842,7 @@ export default function App() {
               isLoading={isLoadingData}
               isTeacher={isTeacher}
               onStartQuiz={() => openStartModal()}
+              onStartSimulationMode={(mode) => openStartModal({ mode })}
               onStartSubjectQuiz={(subjectId) =>
                 openStartModal({ mode: 'per_mapel', subjectId })
               }
@@ -936,6 +948,7 @@ export default function App() {
               isLoading={isLoadingData}
               isTeacher={isTeacher}
               onStartQuiz={() => openStartModal()}
+              onStartSimulationMode={(mode) => openStartModal({ mode })}
               onStartSubjectQuiz={(subjectId) =>
                 openStartModal({ mode: 'per_mapel', subjectId })
               }

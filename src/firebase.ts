@@ -25,7 +25,10 @@ function createFirestoreClient(): Firestore {
   try {
     return initializeFirestore(
       app,
-      { experimentalForceLongPolling: true },
+      {
+        experimentalAutoDetectLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 8 },
+      },
       firebaseConfig.firestoreDatabaseId
     );
   } catch {
@@ -88,13 +91,37 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+async function verifyFirestoreConfigViaRest(): Promise<'valid' | 'invalid' | 'unreachable'> {
+  if (typeof fetch !== 'function') return 'unreachable';
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId
+    )}/databases/${encodeURIComponent(
+      firebaseConfig.firestoreDatabaseId
+    )}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    // 200 or 403 (PERMISSION_DENIED) confirms the project, database, and API key exist and are reachable
+    if (res.ok || res.status === 403) return 'valid';
+    if (res.status === 400 || res.status === 404) return 'invalid';
+    return 'unreachable';
+  } catch {
+    return 'unreachable';
+  }
+}
+
 async function testConnection() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      // Retry once after a brief delay for transient iframe/network startup hiccups
-      await new Promise((resolve) => setTimeout(resolve, 1200));
+      // Retry once after allowing Firestore WebChannel auto-detection/backoff to settle
+      await new Promise((resolve) => setTimeout(resolve, 2500));
       try {
         await getDocFromServer(doc(db, 'test', 'connection'));
       } catch (retryError) {
@@ -103,7 +130,10 @@ async function testConnection() {
           retryError.message.includes('the client is offline') &&
           (typeof navigator === 'undefined' || navigator.onLine !== false)
         ) {
-          console.error('Please check your Firebase configuration.');
+          const restStatus = await verifyFirestoreConfigViaRest();
+          if (restStatus === 'invalid') {
+            console.error('Please check your Firebase configuration.');
+          }
         }
       }
     }
